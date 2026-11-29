@@ -687,6 +687,21 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "dryad")
+        {
+            sessionSteps.Enqueue((startTick + 300, "dryad: change caste", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, dryadTreeId) is ThingWithComps tree) || tree.TryGetComp<CompTreeConnection>() is not CompTreeConnection comp) { Note("dryad: no tree"); return; }
+                Dialog_ChangeDryadCaste dlg = new Dialog_ChangeDryadCaste(tree);
+                Find.WindowStack.Add(dlg);
+                GauranlenTreeModeDef? other = DefDatabase<GauranlenTreeModeDef>.AllDefsListForReading.OrderBy(d => d.defName).FirstOrDefault(d => d != comp.desiredMode);
+                int before = LockstepClient.CommandsSent;
+                comp.desiredMode = other; // как обратный вызов подтверждения окна
+                dlg.Close(doCloseSound: false);
+                Note($"dryad: chose {other?.defName}, sent={LockstepClient.CommandsSent - before}, local {comp.desiredMode?.defName}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "rename")
         {
             sessionSteps.Enqueue((startTick + 300, "rename: pawn", () =>
@@ -1199,6 +1214,20 @@ public static class TestAutomation
                 case "surgery":
                 case "rename":
                     break;
+                case "dryad":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef? td = DefDatabase<ThingDef>.GetNamedSilentFail("Plant_TreeGauranlen");
+                        if (td == null) { Note("dryad: no Ideology"); break; }
+                        IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(8, 0, 8), m0, 10f, x => x.GetPlant(m0) == null && x.GetEdifice(m0) == null && x.GetFirstItem(m0) == null && td.CanEverPlantAt(x, m0));
+                        Plant tree = (Plant)GenSpawn.Spawn(ThingMaker.MakeThing(td), c, m0);
+                        tree.Growth = 1f;
+                        Pawn p = m0.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                        tree.TryGetComp<CompTreeConnection>()?.ConnectToPawn(p, 1f);
+                        dryadTreeId = tree.thingIDNumber;
+                        Note($"dryad: tree {tree.thingIDNumber} at {c}, connected {p.LabelShort}, mode {tree.TryGetComp<CompTreeConnection>()?.desiredMode?.defName}");
+                        break;
+                    }
                 case "gear":
                     {
                         Map m0 = Find.Maps[0];
@@ -2233,6 +2262,7 @@ public static class TestAutomation
     private static int turretId = -1;
     private static int growthChildId = -1;
     private static int genesAsmId = -1;
+    private static int dryadTreeId = -1;
     private static int prisonerId = -1;
     private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
@@ -4014,6 +4044,10 @@ public static class TestAutomation
         if (prisonerId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], prisonerId) is Pawn ppr && ValueCodec.FindThing(Find.Maps[0], slaveId) is Pawn psl)
         {
             Note($"summary: prisoner mode {ppr.guest.ExclusiveInteractionMode?.defName} nonexclusive [{string.Join(",", DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading.Where(d => d.isNonExclusiveInteraction && ppr.guest.IsInteractionEnabled(d)).Select(d => d.defName))}], slave mode {psl.guest.slaveInteractionMode?.defName}");
+        }
+        if (dryadTreeId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], dryadTreeId) is ThingWithComps dtree)
+        {
+            Note($"summary: dryad tree mode {dtree.TryGetComp<CompTreeConnection>()?.desiredMode?.defName}");
         }
         if (genesAsmId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], genesAsmId) is Building_GeneAssembler gasm)
         {
