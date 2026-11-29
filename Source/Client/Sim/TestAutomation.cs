@@ -1179,6 +1179,14 @@ public static class TestAutomation
         }
         if (stepGates.TryGetValue(sessionSteps.Peek().name, out Func<bool>? gate) && !gate())
         {
+            // Шаги вкладок, чьё условие (станок, склад) так и не выполнилось за 600 тиков, — пропуск, а не стоп всей
+            // очереди (со сборкой модов место для крафта не появилось и встали все шаги players — t104f).
+            (int due, string waiting, Action _) = sessionSteps.Peek();
+            if (waiting.StartsWith("tabs: ", StringComparison.Ordinal) && Find.TickManager.TicksGame > due + 600)
+            {
+                sessionSteps.Dequeue();
+                Note($"step '{waiting}' SKIPPED: condition not met by tick {Find.TickManager.TicksGame}");
+            }
             return;
         }
         (int _, string name, Action act) = sessionSteps.Dequeue();
