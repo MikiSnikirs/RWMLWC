@@ -687,6 +687,24 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "prisoner")
+        {
+            sessionSteps.Enqueue((startTick + 300, "prisoner: modes", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, prisonerId) is Pawn pr) || !(ValueCodec.FindThing(map, slaveId) is Pawn sl)) { Note("prisoner: none"); return; }
+                int before = LockstepClient.CommandsSent;
+                // Как переключатели вкладки пленника.
+                pr.guest.SetExclusiveInteraction(PrisonerInteractionModeDefOf.AttemptRecruit);
+                PrisonerInteractionModeDef? nonEx = DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading.FirstOrDefault(d => !d.isNonExclusiveInteraction == false);
+                if (nonEx != null) pr.guest.ToggleNonExclusiveInteraction(nonEx, true);
+                // Как переключатель вкладки раба (поле пишется прямо из отрисовки DoSlaveTab).
+                SelectOnly(sl);
+                SlaveInteractionModeDef? other = DefDatabase<SlaveInteractionModeDef>.AllDefsListForReading.FirstOrDefault(d => d != sl.guest.slaveInteractionMode);
+                FieldWatch.RunWatched(sl.guest, () => sl.guest.slaveInteractionMode = other);
+                Note($"prisoner: recruit + {nonEx?.defName}, slave -> {other?.defName}: sent={LockstepClient.CommandsSent - before}, local {pr.guest.ExclusiveInteractionMode?.defName}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "genes")
         {
             sessionSteps.Enqueue((startTick + 400, "genes: start xenogerm", () =>
@@ -1123,6 +1141,21 @@ public static class TestAutomation
                 case "areas":
                 case "surgery":
                     break;
+                case "prisoner":
+                    {
+                        Map m0 = Find.Maps[0];
+                        Faction? enemy = Find.FactionManager.AllFactions.Where(f => f.HostileTo(Faction.OfPlayer) && f.def.humanlikeFaction && !f.Hidden).OrderBy(f => f.loadID).FirstOrDefault();
+                        Pawn pr = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager, enemy);
+                        GenSpawn.Spawn(pr, CellFinder.StandableCellNear(m0.Center, m0, 8f), m0);
+                        pr.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner);
+                        Pawn sl = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager, enemy);
+                        GenSpawn.Spawn(sl, CellFinder.StandableCellNear(m0.Center, m0, 8f), m0);
+                        sl.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave);
+                        prisonerId = pr.thingIDNumber;
+                        slaveId = sl.thingIDNumber;
+                        Note($"prisoner: prisoner {pr.thingIDNumber}, slave {sl.thingIDNumber}");
+                        break;
+                    }
                 case "genes":
                     {
                         Map m0 = Find.Maps[0];
@@ -2112,6 +2145,8 @@ public static class TestAutomation
     private static int turretId = -1;
     private static int growthChildId = -1;
     private static int genesAsmId = -1;
+    private static int prisonerId = -1;
+    private static int slaveId = -1;
     private static int turretPreyId = -1;
     private static int ritualStart = -1;
 
@@ -3876,6 +3911,10 @@ public static class TestAutomation
         {
             Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
                 .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
+        }
+        if (prisonerId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], prisonerId) is Pawn ppr && ValueCodec.FindThing(Find.Maps[0], slaveId) is Pawn psl)
+        {
+            Note($"summary: prisoner mode {ppr.guest.ExclusiveInteractionMode?.defName} nonexclusive [{string.Join(",", DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading.Where(d => d.isNonExclusiveInteraction && ppr.guest.IsInteractionEnabled(d)).Select(d => d.defName))}], slave mode {psl.guest.slaveInteractionMode?.defName}");
         }
         if (genesAsmId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], genesAsmId) is Building_GeneAssembler gasm)
         {
