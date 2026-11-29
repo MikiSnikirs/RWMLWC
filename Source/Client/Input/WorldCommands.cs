@@ -1117,6 +1117,11 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == RWMLWC.Client.Sim.GravshipLaunchPick.OpLaunch)
+        {
+            RWMLWC.Client.Sim.GravshipLaunchPick.Execute(ref r);
+            return;
+        }
         if (op == PsychicRitualSync.OpBegin)
         {
             PsychicRitualSync.Execute(ref r);

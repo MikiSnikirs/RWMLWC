@@ -229,6 +229,10 @@ public static class RitualSync
                 FieldInfo? fi = flags[i] == 2 ? null : AccessTools.Field(behavior.GetType(), GravshipFlags[i]);
                 fi?.SetValue(behavior, flags[i] == 1);
             }
+            if (target.HasThing && target.Thing.TryGetComp<CompPilotConsole>() != null)
+            {
+                RWMLWC.Client.Sim.GravshipLaunchPick.NoteStarter(target.Thing, CommandBus.CurrentPlayerId); // выбор клетки после ритуала — ему
+            }
             bool ok = ActionRef(dialog)?.Invoke(a) ?? false;
             TestAutomation.Note($"ritual: '{ritual.def.defName}' begun by player {CommandBus.CurrentPlayerId}: ok={ok}, participants {a.Participants.Count}, lords on map {map.lordManager.lords.Count}");
         }
