@@ -698,6 +698,10 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 300, "ritual: build ship", () => RWMLWC.Client.Input.WorldCommands.SendTestOp(RWMLWC.Client.Input.WorldCommands.TestGravshipOp, 0, 0)));
             sessionSteps.Enqueue((startTick + 700, "ritual: open window", RitualOpenWindow));
             sessionSteps.Enqueue((startTick + 800, "ritual: press begin", RitualPressBegin));
+            foreach (int dt in new[] { 1200, 2000, 3000, 4500 })
+            {
+                sessionSteps.Enqueue((startTick + dt, "ritual: state", () => Note("ritual: lords " + string.Join(", ", Find.Maps[0].lordManager.lords.Select(l => $"{l.LordJob?.GetType().Name}:{l.ownedPawns.Count}:{l.CurLordToil?.GetType().Name}")) + $"; letters {Find.LetterStack.LettersListForReading.Count}: " + string.Join(" | ", Find.LetterStack.LettersListForReading.Select(x => x.Label.ToString())))));
+            }
         }
         if (cfg.issuer && cfg.scenario == "gravship")
         {
@@ -970,6 +974,7 @@ public static class TestAutomation
                     VehiclesSpawn();
                     break;
                 case "ritual":
+                    ritualStart = Find.TickManager.TicksGame;
                     break;
                 case "psyritual":
                     PsyRitualSpawnSpot();
@@ -1189,6 +1194,11 @@ public static class TestAutomation
             if (lateOption != null) HarmonyLib.Traverse.Create(lateOption).Method("Activate").GetValue();
             lateLetter = null;
             lateOption = null;
+        }
+        if (ritualPickArmed && Current.Game != null && Find.TilePicker.Active)
+        {
+            ritualPickArmed = false;
+            RitualPickTile();
         }
         if (Current.Game != null && shotsStartTick >= 0 && questFireStep < 2 && RWMLWC.Client.World.CaravanSelfTest.ArmKey("questfire=1"))
         {
@@ -1890,8 +1900,26 @@ public static class TestAutomation
         Note($"ritual: open '{ritual.def.defName}' (precept {ritual.Id}) at console {console.thingIDNumber}: window={w?.GetType().Name ?? "none"}");
     }
 
+    private static bool ritualPickArmed;
+    private static int ritualStart = -1;
+
+    /// <summary>Только у автора: выбор клетки после ритуала — соседняя свободная клетка мира (как щелчок и «Далее»).</summary>
+    private static void RitualPickTile()
+    {
+        Map map = Find.Maps[0];
+        List<RimWorld.Planet.PlanetTile> near = new List<RimWorld.Planet.PlanetTile>();
+        Find.WorldGrid.GetTileNeighbors(map.Tile, near);
+        RimWorld.Planet.PlanetTile tile = near.Where(t => !Find.WorldObjects.AnyWorldObjectAt(t) && TileFinder.IsValidTileForNewSettlement(t, null, forGravship: true)).OrderBy(t => t.tileId).FirstOrDefault();
+        System.Action<RimWorld.Planet.PlanetTile>? chosen = HarmonyLib.Traverse.Create(Find.TilePicker).Field("tileChosen").GetValue<System.Action<RimWorld.Planet.PlanetTile>>();
+        int before = LockstepClient.CommandsSent;
+        Find.TilePicker.StopTargeting();
+        chosen?.Invoke(tile);
+        Note($"ritual: tile picker at tick {Find.TickManager.TicksGame}: chose {tile}, sent={LockstepClient.CommandsSent - before}");
+    }
+
     private static void RitualPressBegin()
     {
+        ritualPickArmed = true;
         Window? w = Find.WindowStack.Windows.FirstOrDefault(x => x is Dialog_BeginRitual);
         if (w == null)
         {
@@ -2418,6 +2446,18 @@ public static class TestAutomation
         if (playersStart >= 0 && Find.TickManager.TicksGame == playersStart + 2100)
         {
             PlayersMakeQuest();
+        }
+        if (ritualStart >= 0 && Find.TickManager.TicksGame == ritualStart + 2500)
+        {
+            // Как итог ритуала взлёта (RitualOutcomeEffectWorker_GravshipLaunch.Apply): у всех в тике — выбор клетки.
+            Thing? console = Find.Maps[0].listerThings.AllThings.Where(t => t.def.defName == "PilotConsole").OrderBy(t => t.thingIDNumber).FirstOrDefault();
+            CompPilotConsole? comp = console?.TryGetComp<CompPilotConsole>();
+            if (comp != null)
+            {
+                comp.engine.launchInfo ??= new LaunchInfo { quality = 1f };
+                comp.StartChoosingDestination_NewTemp();
+                Note($"ritual: outcome-like choose destination at tick {Find.TickManager.TicksGame}, picker active here {Find.TilePicker.Active}");
+            }
         }
         if (modSitesStart >= 0)
         {
@@ -3599,6 +3639,10 @@ public static class TestAutomation
         if (Current.Game == null)
         {
             return;
+        }
+        if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
+        {
+            Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
         }
         if (Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t is UnnaturalCorpse))
         {
