@@ -110,6 +110,9 @@ public static class MethodCommands
         // передать, — действие блокируется с сообщением, а не исполняется у одного.
         Method(typeof(Bill_Production), nameof(Bill_Production.SetStoreMode));
         Method(typeof(Bill_Production), nameof(Bill_Production.SetIncludeGroup));
+        // Вкладка пленника: режим взаимодействия (один из) и дополнительные (флажки) — агент B, 30.11.
+        Method(typeof(Pawn_GuestTracker), nameof(Pawn_GuestTracker.SetExclusiveInteraction));
+        Method(typeof(Pawn_GuestTracker), nameof(Pawn_GuestTracker.ToggleNonExclusiveInteraction));
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:
