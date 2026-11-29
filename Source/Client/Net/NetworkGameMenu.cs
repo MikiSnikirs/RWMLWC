@@ -11,7 +11,7 @@ namespace RWMLWC.Client.Net;
 /// Окно «Сетевая игра» главного меню (T-058): создать игру из сейва, подключиться к другу по Steam,
 /// подключиться к выделенному серверу по коду.
 /// </summary>
-public class Dialog_NetworkGame : Window
+public class Dialog_NetworkGame : RWMLWC.Client.SessionView.ModWindow
 {
     public override Vector2 InitialSize => new Vector2(460f, 290f);
 
@@ -80,7 +80,7 @@ public class Dialog_HostSaveList : Dialog_SaveFileList_Load
 }
 
 /// <summary>Окно «Подключиться к серверу»: код подключения и имя игрока.</summary>
-public class Dialog_ServerJoin : Window
+public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
 {
     private string _code = "";
     private string _name;

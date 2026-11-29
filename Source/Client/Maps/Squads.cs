@@ -289,7 +289,7 @@ public static class Squads
 }
 
 /// <summary>Окно «Отряды»: список отрядов карты, участники, пешки; перевод выделенных пешек.</summary>
-public sealed class Dialog_Squads : Window
+public sealed class Dialog_Squads : RWMLWC.Client.SessionView.ModWindow
 {
     private Vector2 scroll;
 
@@ -446,7 +446,7 @@ public sealed class Dialog_Squads : Window
 }
 
 /// <summary>Ввод нового имени отряда.</summary>
-public sealed class Dialog_SquadName : Window
+public sealed class Dialog_SquadName : RWMLWC.Client.SessionView.ModWindow
 {
     private readonly Map map;
     private readonly int squadId;

@@ -176,7 +176,7 @@ public static class MapAccess
 }
 
 /// <summary>Окно «Карты и права»: чья карта, мой уровень, переход на карту, заявка, выдача прав.</summary>
-public sealed class Dialog_MapAccess : Window
+public sealed class Dialog_MapAccess : RWMLWC.Client.SessionView.ModWindow
 {
     private Vector2 scroll;
 

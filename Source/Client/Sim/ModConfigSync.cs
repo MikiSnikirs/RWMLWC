@@ -154,7 +154,8 @@ public static class ModConfigSync
                 + string.Join("\n", changed.Select(ModLabel))
                 + "\n\nМоды читают настройки при запуске игры: перезапустите игру, иначе миры могут разойтись.\n"
                 + "Ваши прежние файлы сохранены в:\n" + backup;
-            Find.WindowStack.Add(new Dialog_MessageBox(text, "Перезапустить сейчас", GenCommandLine.Restart, "Позже"));
+            RWMLWC.Client.SessionView.ModNotifications.Post("modconfig", "Настройки модов как у хозяина — нужен перезапуск",
+                () => new RWMLWC.Client.SessionView.Dialog_ModMessage("Нужен перезапуск", text, "Перезапустить сейчас", GenCommandLine.Restart));
         }
     }
 

@@ -150,7 +150,7 @@ public static class SessionUi
 }
 
 /// <summary>Окно сессии: игроки с пингом, чат и поле ввода.</summary>
-public class Dialog_Session : Window
+public class Dialog_Session : RWMLWC.Client.SessionView.ModWindow
 {
     // «, колония X» / «, соавтор X» — к строке игрока.
     private static string ColonyNote(int playerId)
@@ -168,7 +168,7 @@ public class Dialog_Session : Window
     private int _seenLines = -1;
     private const string InputControl = "RWMLWC_ChatInput";
 
-    public override Vector2 InitialSize => new Vector2(560f, 520f);
+    public override Vector2 InitialSize => new Vector2(440f, 340f);
 
     public Dialog_Session()
     {
@@ -392,8 +392,9 @@ internal static class StatusLineView
         else if (!_colorAsked && !TestAutomation.AutomationActive && SessionUi.Players.Any(p => p.PlayerId == LockstepClient.PlayerId) && SessionUi.ColorOf(LockstepClient.PlayerId) == PlayerColors.None)
         {
             _colorAsked = true;
-            Find.WindowStack.Add(new Dialog_ChooseColor());
+            ModNotifications.Post("color", "Выберите свой цвет", () => new Dialog_ChooseColor());
         }
+        if (SessionUi.ColorOf(LockstepClient.PlayerId) != PlayerColors.None) ModNotifications.Remove("color");
         InfoPanel.OnGUI();
     }
 }
@@ -478,7 +479,7 @@ internal static class ChatSelfTest
 }
 
 /// <summary>Окно выбора цвета игрока (T-064): палитра, занятые цвета недоступны.</summary>
-public class Dialog_ChooseColor : Window
+public class Dialog_ChooseColor : RWMLWC.Client.SessionView.ModWindow
 {
     public override Vector2 InitialSize => new Vector2(420f, 230f);
 
@@ -493,12 +494,12 @@ public class Dialog_ChooseColor : Window
     public override void DoWindowContents(Rect inRect)
     {
         Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width, 32f), "Ваш цвет");
+        Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width - 24f, 30f), "Ваш цвет");
         Text.Font = GameFont.Small;
-        Widgets.Label(new Rect(inRect.x, inRect.y + 34f, inRect.width, 24f), "Им будут видны ваш курсор и имя у других игроков.");
+        Widgets.Label(new Rect(inRect.x, inRect.y + 32f, inRect.width, 24f), "Им будут видны ваш курсор и имя у других игроков.");
         int mine = SessionUi.ColorOf(LockstepClient.PlayerId);
-        const float size = 44f, gap = 8f;
-        float x = inRect.x, y = inRect.y + 66f;
+        const float size = 36f, gap = 6f;
+        float x = inRect.x, y = inRect.y + 60f;
         int perRow = Mathf.Max(1, (int)((inRect.width + gap) / (size + gap)));
         int[] palette = RWMLWC.Client.Maps.Squads.Palette; // та же палитра, что у отрядов
         for (int i = 0; i < palette.Length; i++)
@@ -521,5 +522,6 @@ public class Dialog_ChooseColor : Window
                 Close();
             }
         }
+        FitHeight(y + ((palette.Length + perRow - 1) / perRow) * (size + gap) - gap);
     }
 }

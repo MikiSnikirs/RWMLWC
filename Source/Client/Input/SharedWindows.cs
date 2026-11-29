@@ -356,15 +356,20 @@ public static class SharedWindows
         }
         EnsureGame();
         bool any = Open.Any(e => !e.shownHere && e.author != LockstepClient.PlayerId);
+        // Приглашение ждёт за кнопкой уведомлений RWMLWC, а не открывается само.
         if (any && !Find.WindowStack.IsOpen<Dialog_SharedInvite>())
         {
-            Find.WindowStack.Add(new Dialog_SharedInvite());
+            RWMLWC.Client.SessionView.ModNotifications.Post("shared", "Приглашение в общее окно", () => new Dialog_SharedInvite());
+        }
+        else if (!any)
+        {
+            RWMLWC.Client.SessionView.ModNotifications.Remove("shared");
         }
     }
 }
 
 /// <summary>Небольшое окно-приглашение: «Игрок X открыл окно … — Присоединиться».</summary>
-public sealed class Dialog_SharedInvite : Window
+public sealed class Dialog_SharedInvite : RWMLWC.Client.SessionView.ModWindow
 {
     public override Vector2 InitialSize => new Vector2(420f, 120f);
 

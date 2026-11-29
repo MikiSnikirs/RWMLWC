@@ -219,7 +219,7 @@ public static class BugReport
 }
 
 /// <summary>Окно «Сообщить об ошибке»: поле «что не так» и кнопка «Отправить».</summary>
-public sealed class Dialog_BugReport : Window
+public sealed class Dialog_BugReport : RWMLWC.Client.SessionView.ModWindow
 {
     private string text = "";
 
