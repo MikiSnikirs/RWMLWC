@@ -293,7 +293,7 @@ public sealed class Dialog_Squads : RWMLWC.Client.SessionView.ModWindow
 {
     private Vector2 scroll;
 
-    public override Vector2 InitialSize => new Vector2(720f, 560f);
+    public override Vector2 InitialSize => new Vector2(520f, 560f);
 
     public Dialog_Squads()
     {
@@ -322,126 +322,249 @@ public sealed class Dialog_Squads : RWMLWC.Client.SessionView.ModWindow
         return ids;
     }
 
+    private const float Line = 24f, ChipH = 22f, Gap = 6f;
+
     public override void DoWindowContents(Rect inRect)
     {
         Map? map = Find.CurrentMap;
         SquadsComponent? comp = Squads.Component;
         Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(0f, 0f, inRect.width, 34f), "Отряды");
+        Widgets.Label(new Rect(0f, 0f, 200f, 30f), "Отряды");
         Text.Font = GameFont.Small;
         if (map == null || comp == null)
         {
-            Widgets.Label(new Rect(0f, 40f, inRect.width, 30f), "Нет открытой карты.");
+            Widgets.Label(new Rect(0f, 34f, inRect.width, Line), "Нет открытой карты.");
+            FitHeight(34f + Line);
             return;
         }
         bool manage = Squads.CanManage(map);
         List<Pawn> selected = Find.Selector.SelectedPawns.Where(p => p.IsColonist).ToList();
-        float y = 40f;
-        if (manage && Widgets.ButtonText(new Rect(0f, y, 160f, 30f), "Новый отряд"))
+        float y = 34f;
+        float hintX = 0f;
+        if (manage)
         {
-            Squads.Create(map, "");
+            if (Widgets.ButtonText(new Rect(0f, y, 120f, Line), "Новый отряд"))
+            {
+                Squads.Create(map, "");
+            }
+            hintX = 128f;
         }
-        Widgets.Label(new Rect(170f, y + 5f, inRect.width - 170f, 30f),
-            manage ? $"Выделено колонистов: {selected.Count}. Пешка состоит не больше чем в одном отряде."
+        Text.Font = GameFont.Tiny;
+        GUI.color = new Color(1f, 1f, 1f, 0.7f);
+        Widgets.Label(new Rect(hintX, y + 4f, inRect.width - hintX, 20f),
+            manage ? $"Выделено колонистов: {selected.Count}. Пешка — не больше чем в одном отряде."
                    : "Создавать отряды и переводить пешек может владелец карты.");
-        y += 38f;
+        GUI.color = Color.white;
+        Text.Font = GameFont.Small;
+        y += Line + 8f;
 
         List<int> players = PlayerIds();
-        float rowHeight = 30f;
-        float height = 0f;
-        foreach (Squad s in comp.squads)
-        {
-            height += 4 * rowHeight + Math.Max(1, s.pawnIds.Count) * 24f + 12f;
-        }
-        height += 2 * rowHeight + 24f * map.mapPawns.FreeColonists.Count;
-        Rect outRect = new Rect(0f, y, inRect.width, inRect.height - y);
-        Rect view = new Rect(0f, 0f, outRect.width - 16f, height);
+        float viewW = inRect.width - 16f;
+        float contentH = Content(map, comp, players, selected, manage, viewW, false);
+        float maxList = InitialSize.y - Margin * 2f - y;
+        float listH = Mathf.Min(contentH, maxList);
+        Rect outRect = new Rect(0f, y, inRect.width, listH);
+        Rect view = new Rect(0f, 0f, viewW, contentH);
         Widgets.BeginScrollView(outRect, ref scroll, view);
+        Content(map, comp, players, selected, manage, viewW, true);
+        Widgets.EndScrollView();
+        FitHeight(y + listH);
+    }
+
+    /// <summary>Раскладка отрядов: draw=false — только посчитать высоту.</summary>
+    private float Content(Map map, SquadsComponent comp, List<int> players, List<Pawn> selected, bool manage, float w, bool draw)
+    {
         float cy = 0f;
         foreach (Squad s in comp.squads.ToList())
         {
-            Widgets.DrawMenuSection(new Rect(0f, cy, view.width, 4 * rowHeight + Math.Max(1, s.pawnIds.Count) * 24f + 4f));
-            cy += 4f;
-            Widgets.DrawBoxSolid(new Rect(8f, cy + 5f, 20f, 20f), Squads.ToColor(s.color));
-            Text.Font = GameFont.Medium;
-            Widgets.Label(new Rect(34f, cy, 260f, rowHeight), s.name);
-            Text.Font = GameFont.Small;
+            float start = cy;
             bool look = !LockstepClient.InSession || Squads.CanEditLook(s, LockstepClient.PlayerId);
-            if (look && Widgets.ButtonText(new Rect(view.width - 245f, cy, 75f, 26f), "Цвет"))
+            // Заголовок: цвет (щелчок — сменить), имя (щелчок — переименовать), справа — добавить и удалить.
+            if (draw)
             {
-                int squadId = s.id;
-                List<FloatMenuOption> colors = new List<FloatMenuOption>();
-                foreach (int rgb in Squads.Palette)
+                Rect swatch = new Rect(6f, cy + 5f, 16f, 16f);
+                Widgets.DrawBoxSolid(swatch, Squads.ToColor(s.color));
+                if (look)
                 {
-                    int chosen = rgb;
-                    colors.Add(new FloatMenuOption("■■■", () => Squads.SetColor(map, squadId, chosen), BaseContent.WhiteTex, Squads.ToColor(rgb)));
+                    TooltipHandler.TipRegion(swatch, "Цвет отряда — щелчок, чтобы сменить");
+                    if (Widgets.ButtonInvisible(swatch.ExpandedBy(2f)))
+                    {
+                        int squadId = s.id;
+                        List<FloatMenuOption> colors = new List<FloatMenuOption>();
+                        foreach (int rgb in Squads.Palette)
+                        {
+                            int chosen = rgb;
+                            colors.Add(new FloatMenuOption("■■■", () => Squads.SetColor(map, squadId, chosen), BaseContent.WhiteTex, Squads.ToColor(rgb)));
+                        }
+                        Find.WindowStack.Add(new FloatMenu(colors));
+                    }
                 }
-                Find.WindowStack.Add(new FloatMenu(colors));
+                float right = w - 4f;
+                if (manage)
+                {
+                    Rect del = new Rect(right - 24f, cy + 1f, 24f, Line - 2f);
+                    TooltipHandler.TipRegion(del, "Удалить отряд (пешки станут общими)");
+                    if (Widgets.ButtonText(del, "✕"))
+                    {
+                        Squads.Delete(map, s.id);
+                    }
+                    right -= 28f;
+                    string addLabel = $"Добавить ({selected.Count})";
+                    float addW = Text.CalcSize(addLabel).x + 20f;
+                    Rect add = new Rect(right - addW, cy + 1f, addW, Line - 2f);
+                    TooltipHandler.TipRegion(add, "Перевести выделенных колонистов в этот отряд (из прежнего отряда они уйдут)");
+                    if (Widgets.ButtonText(add, addLabel) && selected.Count > 0)
+                    {
+                        Squads.AssignPawns(map, s.id, selected);
+                    }
+                    right -= addW + 4f;
+                }
+                Rect name = new Rect(28f, cy, right - 32f, Line);
+                Widgets.Label(new Rect(name.x, name.y + 2f, name.width, name.height), s.name);
+                if (look)
+                {
+                    if (Mouse.IsOver(name))
+                    {
+                        Widgets.DrawHighlight(name);
+                    }
+                    TooltipHandler.TipRegion(name, "Имя отряда — щелчок, чтобы переименовать");
+                    if (Widgets.ButtonInvisible(name))
+                    {
+                        Find.WindowStack.Add(new Dialog_SquadName(map, s.id, s.name));
+                    }
+                }
             }
-            if (manage)
+            cy += Line + 2f;
+
+            // Игроки отряда — флажки в строку, с переносом.
+            float x = 6f;
+            Text.Font = GameFont.Tiny;
+            if (draw)
             {
-                Rect addRect = new Rect(view.width - 375f, cy, 125f, 26f);
-                TooltipHandler.TipRegion(addRect, "Перевести выделенных колонистов в этот отряд (из прежнего отряда они уйдут)");
-                if (Widgets.ButtonText(addRect, $"Добавить ({selected.Count})") && selected.Count > 0)
-                {
-                    Squads.AssignPawns(map, s.id, selected);
-                }
-                if (Widgets.ButtonText(new Rect(view.width - 85f, cy, 75f, 26f), "Удалить"))
-                {
-                    Squads.Delete(map, s.id);
-                }
+                GUI.color = new Color(1f, 1f, 1f, 0.7f);
+                Widgets.Label(new Rect(x, cy + 4f, 60f, 18f), "Игроки:");
+                GUI.color = Color.white;
             }
-            if (look && Widgets.ButtonText(new Rect(view.width - 165f, cy, 75f, 26f), "Имя"))
-            {
-                Find.WindowStack.Add(new Dialog_SquadName(map, s.id, s.name));
-            }
-            cy += rowHeight + 4f;
-            Widgets.Label(new Rect(8f, cy, 100f, rowHeight), "Игроки:");
-            float x = 100f;
+            Text.Font = GameFont.Small;
+            x = 64f;
             foreach (int playerId in players)
             {
-                bool member = s.players.Contains(playerId);
-                bool now = member;
                 string label = SessionView.SessionUi.NameOf(playerId);
-                float w = Math.Min(160f, Text.CalcSize(label).x + 34f);
-                Widgets.CheckboxLabeled(new Rect(x, cy, w, 26f), label, ref now, !manage);
-                if (now != member && manage)
+                float cw = Math.Min(170f, Text.CalcSize(label).x + 26f);
+                if (x + cw > w && x > 64f)
                 {
-                    Squads.SetMember(map, s.id, playerId, now);
+                    x = 64f;
+                    cy += ChipH + 2f;
                 }
-                x += w + 10f;
+                if (draw)
+                {
+                    bool member = s.players.Contains(playerId);
+                    // Флажок как в панели RWMLWC: не в отряде — пустая рамка, а не красный крестик.
+                    Rect box = new Rect(x, cy + 2f, 18f, 18f);
+                    if (!member)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                        Widgets.DrawBox(box.ContractedBy(2f));
+                        GUI.color = Color.white;
+                    }
+                    else
+                    {
+                        GUI.DrawTexture(box, Widgets.CheckboxOnTex);
+                    }
+                    Widgets.Label(new Rect(x + 22f, cy + 1f, cw - 22f, ChipH), label);
+                    Rect hit = new Rect(x, cy, cw, ChipH);
+                    if (manage)
+                    {
+                        if (Mouse.IsOver(hit))
+                        {
+                            Widgets.DrawHighlight(hit);
+                        }
+                        TooltipHandler.TipRegion(hit, member ? "В отряде — щелчок, чтобы убрать" : "Не в отряде — щелчок, чтобы добавить");
+                        if (Widgets.ButtonInvisible(hit))
+                        {
+                            Squads.SetMember(map, s.id, playerId, !member);
+                        }
+                    }
+                }
+                x += cw + 10f;
             }
-            cy += rowHeight;
-            Widgets.Label(new Rect(8f, cy, 200f, rowHeight), "Пешки:");
-            cy += 24f;
+            cy += ChipH + 4f;
+
+            // Пешки — плашками в строку; у владельца на плашке «↩» — сделать пешку общей.
+            x = 6f;
             if (s.pawnIds.Count == 0)
             {
-                Widgets.Label(new Rect(24f, cy, 300f, 24f), "нет");
-                cy += 24f;
-            }
-            foreach (int pawnId in s.pawnIds.ToList())
-            {
-                Widgets.Label(new Rect(24f, cy, 300f, 24f), Squads.PawnLabel(pawnId));
-                Pawn? pawn = ValueCodec.FindPawnAnywhere(pawnId);
-                if (manage && pawn != null && Widgets.ButtonText(new Rect(330f, cy, 120f, 22f), "Сделать общей"))
+                if (draw)
                 {
-                    Squads.AssignPawns(map, 0, new[] { pawn });
+                    GUI.color = new Color(1f, 1f, 1f, 0.6f);
+                    Widgets.Label(new Rect(x, cy, 200f, ChipH), "пешек нет");
+                    GUI.color = Color.white;
                 }
-                cy += 24f;
+                cy += ChipH;
             }
-            cy += rowHeight + 8f;
-        }
-        Widgets.Label(new Rect(0f, cy, view.width, rowHeight), "Общие пешки (без отряда) — им приказывает любой игрок с полными правами на карту:");
-        cy += rowHeight;
-        foreach (Pawn pawn in map.mapPawns.FreeColonists)
-        {
-            if (comp.SquadOf(pawn.thingIDNumber) == null)
+            else
             {
-                Widgets.Label(new Rect(24f, cy, 300f, 24f), pawn.LabelShortCap);
-                cy += 24f;
+                foreach (int pawnId in s.pawnIds.ToList())
+                {
+                    string label = Squads.PawnLabel(pawnId);
+                    Pawn? pawn = ValueCodec.FindPawnAnywhere(pawnId);
+                    bool canFree = manage && pawn != null;
+                    float cw = Text.CalcSize(label).x + 12f + (canFree ? 22f : 0f);
+                    if (x + cw > w && x > 6f)
+                    {
+                        x = 6f;
+                        cy += ChipH + 3f;
+                    }
+                    if (draw)
+                    {
+                        Rect chip = new Rect(x, cy, cw, ChipH);
+                        Widgets.DrawBoxSolid(chip, new Color(1f, 1f, 1f, 0.08f));
+                        Widgets.Label(new Rect(chip.x + 6f, chip.y + 1f, cw - 6f, ChipH), label);
+                        if (canFree)
+                        {
+                            Rect free = new Rect(chip.xMax - 21f, chip.y + 1f, 20f, ChipH - 2f);
+                            TooltipHandler.TipRegion(free, "Сделать общей (убрать из отряда)");
+                            if (Widgets.ButtonText(free, "↩", drawBackground: false))
+                            {
+                                Squads.AssignPawns(map, 0, new[] { pawn! });
+                            }
+                        }
+                    }
+                    x += cw + 4f;
+                }
+                cy += ChipH;
             }
+            cy += 6f;
+            if (draw)
+            {
+                Rect block = new Rect(0f, start - 2f, w, cy - start);
+                Widgets.DrawBoxSolid(block, new Color(1f, 1f, 1f, 0.03f));
+                GUI.color = new Color(1f, 1f, 1f, 0.15f);
+                Widgets.DrawBox(block);
+                GUI.color = Color.white;
+            }
+            cy += Gap;
         }
-        Widgets.EndScrollView();
+
+        // Общие пешки — одной строкой через запятую.
+        string shared = string.Join(", ", map.mapPawns.FreeColonists.Where(p => comp.SquadOf(p.thingIDNumber) == null).Select(p => p.LabelShortCap));
+        Text.Font = GameFont.Tiny;
+        if (draw)
+        {
+            GUI.color = new Color(1f, 1f, 1f, 0.7f);
+            Widgets.Label(new Rect(0f, cy, w, 18f), "Общие пешки (без отряда) — им приказывает любой игрок с полными правами на карту:");
+            GUI.color = Color.white;
+        }
+        cy += 18f;
+        Text.Font = GameFont.Small;
+        string sharedText = shared.Length > 0 ? shared : "нет";
+        float sh = Text.CalcHeight(sharedText, w - 6f);
+        if (draw)
+        {
+            Widgets.Label(new Rect(6f, cy, w - 6f, sh), sharedText);
+        }
+        cy += sh;
+        return cy;
     }
 }
 

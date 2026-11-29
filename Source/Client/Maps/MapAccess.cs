@@ -180,7 +180,18 @@ public sealed class Dialog_MapAccess : RWMLWC.Client.SessionView.ModWindow
 {
     private Vector2 scroll;
 
-    public override Vector2 InitialSize => new Vector2(820f, 480f);
+    public override Vector2 InitialSize => new Vector2(560f, 480f);
+
+    private static readonly PermissionLevel[] Levels = { PermissionLevel.None, PermissionLevel.Observer, PermissionLevel.Build, PermissionLevel.Full };
+
+    // Короткие подписи для кнопок уровня; полное название — в подсказке.
+    private static string ShortLevel(PermissionLevel level) => level switch
+    {
+        PermissionLevel.None => "нет",
+        PermissionLevel.Observer => "смотрит",
+        PermissionLevel.Build => "стройка",
+        _ => "полный",
+    };
 
     public Dialog_MapAccess()
     {
@@ -191,33 +202,42 @@ public sealed class Dialog_MapAccess : RWMLWC.Client.SessionView.ModWindow
         preventCameraMotion = false;
     }
 
+    private const float Row = 24f;
+
     public override void DoWindowContents(Rect inRect)
     {
         Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width, 34f), "Карты и права");
+        Widgets.Label(new Rect(inRect.x, inRect.y, 240f, 30f), "Карты и права");
         Text.Font = GameFont.Small;
-        if (Widgets.ButtonText(new Rect(inRect.xMax - 130f, inRect.y, 100f, 30f), "Отряды"))
+        if (Widgets.ButtonText(new Rect(inRect.xMax - 120f, inRect.y + 2f, 90f, Row), "Отряды"))
         {
             Find.WindowStack.Add(new Dialog_Squads());
         }
-        float y = inRect.y + 40f;
+        float y = inRect.y + 34f;
         if (!LockstepClient.InSession)
         {
-            Widgets.Label(new Rect(inRect.x, y, inRect.width, 30f), "Сетевая игра не идёт.");
+            Widgets.Label(new Rect(inRect.x, y, inRect.width, Row), "Сетевая игра не идёт.");
+            FitHeight(y + Row);
             return;
         }
-        Widgets.Label(new Rect(inRect.x, y, inRect.width, 24f), "Я — " + SessionView.SessionUi.NameOf(LockstepClient.PlayerId) + " (игрок " + LockstepClient.PlayerId + ")" + (MapAccess.HasTable ? "" : " (таблица прав от сервера ещё не получена)"));
-        y += 28f;
+        Text.Font = GameFont.Tiny;
+        GUI.color = new Color(1f, 1f, 1f, 0.7f);
+        Widgets.Label(new Rect(inRect.x, y, inRect.width, 18f), "Вы — " + SessionView.SessionUi.NameOf(LockstepClient.PlayerId) + " (игрок " + LockstepClient.PlayerId + ")" + (MapAccess.HasTable ? "" : " · таблица прав от сервера ещё не получена"));
+        GUI.color = Color.white;
+        Text.Font = GameFont.Small;
+        y += 22f;
 
         List<Map> maps = Find.Maps;
         List<int> others = MapAccess.KnownPlayers.Concat(SessionView.SessionUi.Players.Select(p => p.PlayerId)).Distinct().Where(p => p != LockstepClient.PlayerId).OrderBy(p => p).ToList();
-        float viewHeight = 0f;
+        float viewW = inRect.width - 16f;
+        float contentH = 0f;
         foreach (Map map in maps)
         {
-            viewHeight += 34f + (MapAccess.OwnerOf(map.uniqueID) == LockstepClient.PlayerId ? others.Count * 30f : 0f) + 8f;
+            contentH += Row + 4f + (MapAccess.OwnerOf(map.uniqueID) == LockstepClient.PlayerId ? others.Count * (Row + 2f) : 0f) + 6f;
         }
-        Rect outRect = new Rect(inRect.x, y, inRect.width, inRect.yMax - y);
-        Rect viewRect = new Rect(0f, 0f, outRect.width - 16f, Mathf.Max(viewHeight, outRect.height));
+        float listH = Mathf.Min(contentH, InitialSize.y - Margin * 2f - y);
+        Rect outRect = new Rect(inRect.x, y, inRect.width, listH);
+        Rect viewRect = new Rect(0f, 0f, viewW, contentH);
         Widgets.BeginScrollView(outRect, ref scroll, viewRect);
         float cy = 0f;
         foreach (Map map in maps)
@@ -226,81 +246,72 @@ public sealed class Dialog_MapAccess : RWMLWC.Client.SessionView.ModWindow
             bool mine = owner == LockstepClient.PlayerId;
             string ownerText = owner <= 0 ? "свободна" : (mine ? "моя" : SessionView.SessionUi.NameOf(owner));
             string name = map.Parent != null ? map.Parent.LabelCap : ("Карта " + map.uniqueID);
-            Widgets.Label(new Rect(0f, cy + 4f, 250f, 28f), name + (map == Find.CurrentMap ? "  ◄" : ""));
-            Widgets.Label(new Rect(255f, cy + 4f, 190f, 28f), ownerText + ", я: " + MapAccess.LevelLabel(MapAccess.MyLevel(map.uniqueID)));
-            if (map != Find.CurrentMap && Widgets.ButtonText(new Rect(450f, cy, 75f, 28f), "Перейти"))
+            Rect head = new Rect(0f, cy, viewW, Row);
+            Widgets.DrawBoxSolid(head, new Color(1f, 1f, 1f, map == Find.CurrentMap ? 0.08f : 0.04f));
+            Widgets.Label(new Rect(6f, cy + 2f, 200f, Row), name + (map == Find.CurrentMap ? "  ◄" : ""));
+            GUI.color = new Color(1f, 1f, 1f, 0.75f);
+            Widgets.Label(new Rect(210f, cy + 2f, 200f, Row), ownerText + " · вы: " + MapAccess.LevelLabel(MapAccess.MyLevel(map.uniqueID)));
+            GUI.color = Color.white;
+            float bx = viewW - 4f;
+            if (owner <= 0)
             {
-                // Переключение вида — только интерфейс этого игрока, на симуляцию не влияет.
-                Current.Game.CurrentMap = map;
-                Find.CameraDriver.JumpToCurrentMapLoc(map.Center);
+                bx -= 70f;
+                if (Widgets.ButtonText(new Rect(bx, cy + 1f, 70f, Row - 2f), "Занять"))
+                {
+                    MapAccess.Claim(map);
+                }
+                bx -= 4f;
             }
-            if (owner <= 0 && Widgets.ButtonText(new Rect(530f, cy, 75f, 28f), "Занять"))
+            if (map != Find.CurrentMap)
             {
-                MapAccess.Claim(map);
+                bx -= 74f;
+                if (Widgets.ButtonText(new Rect(bx, cy + 1f, 74f, Row - 2f), "Перейти"))
+                {
+                    // Переключение вида — только интерфейс этого игрока, на симуляцию не влияет.
+                    Current.Game.CurrentMap = map;
+                    Find.CameraDriver.JumpToCurrentMapLoc(map.Center);
+                }
             }
-            cy += 34f;
+            cy += Row + 4f;
             if (mine)
             {
                 foreach (int player in others)
                 {
                     PermissionLevel level = MapAccess.GrantedLevel(map.uniqueID, player);
-                    Widgets.Label(new Rect(30f, cy + 4f, 220f, 26f), SessionView.SessionUi.NameOf(player) + ": " + MapAccess.LevelLabel(level));
-                    PermissionLevel[] levels = { PermissionLevel.None, PermissionLevel.Observer, PermissionLevel.Build, PermissionLevel.Full };
-                    for (int i = 0; i < levels.Length; i++)
+                    Widgets.Label(new Rect(14f, cy + 2f, 130f, Row), SessionView.SessionUi.NameOf(player));
+                    // Уровень — переключатель из четырёх кнопок; выбранная подсвечена.
+                    for (int i = 0; i < Levels.Length; i++)
                     {
-                        Rect button = new Rect(255f + i * 88f, cy, 84f, 26f);
-                        if (levels[i] == level)
+                        Rect button = new Rect(146f + i * 72f, cy, 70f, Row);
+                        if (Levels[i] == level)
                         {
-                            Widgets.DrawHighlightSelected(button);
+                            Widgets.DrawBoxSolid(button, new Color(0.95f, 0.75f, 0.3f, 0.35f));
                         }
-                        if (Widgets.ButtonText(button, MapAccess.LevelLabel(levels[i])) && levels[i] != level)
+                        TooltipHandler.TipRegion(button, "Права: " + MapAccess.LevelLabel(Levels[i]));
+                        if (Widgets.ButtonText(button, ShortLevel(Levels[i])) && Levels[i] != level)
                         {
-                            MapAccess.Grant(map.uniqueID, player, levels[i], MapAccess.IsUntilReturn(map.uniqueID, player));
+                            MapAccess.Grant(map.uniqueID, player, Levels[i], MapAccess.IsUntilReturn(map.uniqueID, player));
                         }
                     }
                     // Управляющий: права действуют, только пока меня нет; сервер снимет их, когда я вернусь.
-                    bool until = MapAccess.IsUntilReturn(map.uniqueID, player);
-                    bool now = until;
-                    Rect untilRect = new Rect(255f + levels.Length * 88f + 6f, cy, 150f, 26f);
                     if (level != PermissionLevel.None)
                     {
-                        Widgets.CheckboxLabeled(untilRect, "пока меня нет", ref now);
+                        bool until = MapAccess.IsUntilReturn(map.uniqueID, player);
+                        bool now = until;
+                        Rect untilRect = new Rect(146f + Levels.Length * 72f + 6f, cy, viewW - (146f + Levels.Length * 72f + 6f), Row);
+                        Widgets.CheckboxLabeled(untilRect, "пока нет", ref now);
                         TooltipHandler.TipRegion(untilRect, "Права действуют, только пока вас нет в игре; когда вернётесь, сервер их снимет (режим «управляющий»)");
                         if (now != until)
                         {
                             MapAccess.Grant(map.uniqueID, player, level, now);
                         }
                     }
-                    cy += 30f;
+                    cy += Row + 2f;
                 }
             }
-            cy += 8f;
+            cy += 6f;
         }
         Widgets.EndScrollView();
-    }
-}
-
-// Кнопка в ряду переключателей справа внизу: видна только в сетевой игре.
-[HarmonyPatch(typeof(PlaySettings), nameof(PlaySettings.DoPlaySettingsGlobalControls))]
-internal static class Patch_PlaySettings_DoPlaySettingsGlobalControls
-{
-    private static void Postfix(WidgetRow row, bool worldView)
-    {
-        if (worldView || row == null || !LockstepClient.InSession)
-        {
-            return;
-        }
-        if (row.ButtonIcon(TexButton.Info, "RWMLWC: карты и права игроков"))
-        {
-            Dialog_MapAccess? open = Find.WindowStack.WindowOfType<Dialog_MapAccess>();
-            if (open != null)
-            {
-                open.Close();
-            }
-            else
-            {
-                Find.WindowStack.Add(new Dialog_MapAccess());
-            }
-        }
+        FitHeight(y + listH);
     }
 }
