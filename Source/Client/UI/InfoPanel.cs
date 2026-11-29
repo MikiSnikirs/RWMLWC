@@ -1,0 +1,526 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using HarmonyLib;
+using RimWorld;
+using RWMLWC.Client.Sim;
+using RWMLWC.Shared.Protocol;
+using UnityEngine;
+using Verse;
+
+namespace RWMLWC.Client.SessionView;
+
+/// <summary>
+/// Панель RWMLWC слева: вся информация мода в сетевой игре (производительность, сессия, игроки, синхронизация,
+/// карты). Открывается язычком у левого края или клавишей (KeyBindingDef RWMLWC_ToggleInfoPanel, по умолчанию F9).
+/// Каждый пункт можно закрепить флажком: закреплённые видны блоком и при закрытой панели; блок перетаскивается
+/// мышью. Что закреплено, где блок и открыта ли панель — личная настройка в RWMLWC/ui.txt (не сейв).
+/// </summary>
+internal static class InfoPanel
+{
+    private sealed class Item
+    {
+        public Item(string id, string group, string label, Func<string?> value, string tip)
+        {
+            Id = id;
+            Group = group;
+            Label = label;
+            Value = value;
+            Tip = tip;
+        }
+
+        public string Id { get; }
+        public string Group { get; }
+        public string Label { get; }
+        /// <summary>null — пункт сейчас не к месту (например, код подключения не у хоста): не показывается.</summary>
+        public Func<string?> Value { get; }
+        public string Tip { get; }
+    }
+
+    private const float TabW = 22f, TabH = 96f, PanelW = 340f, RowH = 22f, LabelW = 150f;
+
+    /// <summary>По умолчанию закреплено то, что показывала прежняя строка состояния.</summary>
+    private static readonly string[] DefaultPinned = { "me", "online", "ping", "chat", "alarm" };
+
+    private static readonly List<Item> Items = new List<Item>
+    {
+        new Item("fps", "Производительность", "FPS", () => Perf.Fps.ToString("0"), "Кадров в секунду."),
+        new Item("tps", "Производительность", "TPS", () => Perf.TpsText(), "Игровых тиков в секунду: сейчас / сколько должно быть на этой скорости."),
+        new Item("ticktime", "Производительность", "Время тика", () => Perf.TickMs.ToString("0.00", CultureInfo.InvariantCulture) + " мс", "Сколько в среднем длится один игровой тик (за последнюю секунду)."),
+        new Item("speed", "Производительность", "Скорость", () => SpeedText(), "Скорость игры. В сессии её задаёт сервер: не выше, чем у самого медленного игрока."),
+
+        new Item("state", "Сессия", "Подключение", () => StateText(), "Состояние подключения к серверу сессии."),
+        new Item("me", "Сессия", "Вы", () => $"игрок {LockstepClient.PlayerId} «{SessionUi.NameOf(LockstepClient.PlayerId)}»", "Ваш номер и имя в сессии."),
+        new Item("online", "Сессия", "В сети", () => $"{SessionUi.Players.Count(p => p.Online)} из {SessionUi.Players.Count}", "Игроков в сети из всех, кто был в этой сессии."),
+        new Item("ping", "Сессия", "Пинг", () => LockstepClient.RoundTripMs >= 0 ? LockstepClient.RoundTripMs + " мс" : "—", "Время ответа сервера сессии."),
+        new Item("code", "Сессия", "Код подключения", () => RWMLWC.Client.Net.HostedSession.Running && RWMLWC.Client.Net.HostedSession.DirectCode.Length > 0 ? RWMLWC.Client.Net.HostedSession.DirectCode : null, "Код, по которому друзья подключаются к вашей сессии (только у хоста)."),
+        new Item("chat", "Сессия", "Чат", () => SessionUi.Unread > 0 ? SessionUi.Unread + " непрочитанных" : "нет новых", "Сообщения чата, пришедшие при закрытом окне сессии."),
+        new Item("alarm", "Сессия", "Тревога", () => AlarmText(), "Тревога на рейд у отошедших игроков и ваш статус «отошёл»."),
+
+        new Item("players", "Игроки", "Игроки", () => PlayersText(), "Все игроки сессии: номер, имя, пинг, отошёл ли, колония."),
+
+        new Item("tick", "Синхронизация", "Тик игры", () => (Find.TickManager?.TicksGame ?? 0).ToString(CultureInfo.InvariantCulture), "Текущий игровой тик."),
+        new Item("lead", "Синхронизация", "Запас от сервера", () => Math.Max(0, LockstepClient.TickUpTo - (Find.TickManager?.TicksGame ?? 0)) + " тиков", "Сколько тиков можно сыграть, не дожидаясь сервера. 0 — игра ждёт сервер или других игроков."),
+        new Item("desyncs", "Синхронизация", "Расхождения", () => DesyncText(), "Сколько раз игра расходилась между игроками и лечилась общей перезагрузкой."),
+
+        new Item("frozen", "Карты", "В стазисе", () => FrozenText(), "Карты, которые сейчас не тикают: их владельцы не в сети."),
+        new Item("absence", "Карты", "Режим отсутствия", () => Find.CurrentMap == null ? null : AbsenceText(RWMLWC.Client.Maps.AbsenceModes.Get(Find.CurrentMap)), "Что происходит с текущей картой, пока её владельца нет в сети."),
+        new Item("sos", "Карты", "Сигналы SOS", () => RWMLWC.Client.Absence.Sos.Received.ToString(CultureInfo.InvariantCulture), "Сколько сигналов SOS пришло за эту игру."),
+    };
+
+    private static readonly HashSet<string> Pinned = new HashSet<string>();
+    private static bool _loaded;
+    private static bool _open;
+    private static float? _blockLeft;
+    private static float? _blockTop;
+    private static bool _dragging;
+    private static Vector2 _grab;
+    private static Vector2 _scroll;
+    private static KeyBindingDef? _key;
+
+    private static string PathOnDisk => System.IO.Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "ui.txt");
+
+    internal static void OnGUI()
+    {
+        if (SessionUi.StatusLine().Length == 0)
+        {
+            return; // только в сетевой игре
+        }
+        Load();
+        if (Event.current.type == EventType.Repaint)
+        {
+            Perf.Frame();
+        }
+        _key ??= DefDatabase<KeyBindingDef>.GetNamedSilentFail("RWMLWC_ToggleInfoPanel");
+        // Явно по коду клавиши: у KeyDownEvent при неназначенной клавише (None) срабатывает любое нажатие с keyCode None
+        // (ввод символов) — панель закрывалась сама.
+        Event ev = Event.current;
+        if (_key != null && ev.type == EventType.KeyDown && ev.keyCode != KeyCode.None && ev.keyCode == _key.MainKey)
+        {
+            Toggle();
+            Event.current.Use();
+        }
+        DrawPinnedBlock();
+        DrawTabAndPanel();
+    }
+
+    private static void Toggle()
+    {
+        _open = !_open;
+        Save();
+    }
+
+    // ---------- панель ----------
+
+    private static void DrawTabAndPanel()
+    {
+        float top = Mathf.Round(UI.screenHeight * 0.22f);
+        Text.Font = GameFont.Small;
+        List<(string? group, Item? item, float height)> rows = new List<(string?, Item?, float)>();
+        string? lastGroup = null;
+        foreach (Item item in Items)
+        {
+            string? value = SafeValue(item);
+            if (value == null)
+            {
+                continue;
+            }
+            if (item.Group != lastGroup)
+            {
+                rows.Add((item.Group, null, 26f));
+                lastGroup = item.Group;
+            }
+            float h = Mathf.Max(RowH, Text.CalcHeight(value, PanelW - 16f - 28f - LabelW - 16f) + 2f);
+            rows.Add((null, item, h));
+        }
+        float contentH = rows.Sum(r => r.height) + 8f;
+        float panelH = Mathf.Min(contentH + 44f, UI.screenHeight - top - 80f);
+        Rect panel = new Rect(0f, top, PanelW, panelH);
+        Rect tab = new Rect(_open ? PanelW : 0f, top, TabW, TabH);
+
+        if (_open)
+        {
+            Widgets.DrawWindowBackground(panel);
+            Rect inner = panel.ContractedBy(8f);
+            Text.Font = GameFont.Medium;
+            Widgets.Label(new Rect(inner.x, inner.y, inner.width, 30f), "RWMLWC");
+            Text.Font = GameFont.Tiny;
+            GUI.color = Color.gray;
+            Text.Anchor = TextAnchor.UpperRight;
+            Widgets.Label(new Rect(inner.x, inner.y + 6f, inner.width, 20f), "флажок — закрепить");
+            Text.Anchor = TextAnchor.UpperLeft;
+            GUI.color = Color.white;
+            Text.Font = GameFont.Small;
+            Rect outer = new Rect(inner.x, inner.y + 32f, inner.width, inner.height - 32f);
+            Rect view = new Rect(0f, 0f, outer.width - 16f, contentH);
+            Widgets.BeginScrollView(outer, ref _scroll, view);
+            float y = 0f;
+            foreach ((string? group, Item? item, float height) in rows)
+            {
+                if (group != null)
+                {
+                    GUI.color = new Color(0.75f, 0.85f, 1f);
+                    Widgets.Label(new Rect(0f, y + 4f, view.width, 22f), group);
+                    GUI.color = Color.white;
+                    Widgets.DrawLineHorizontal(0f, y + 24f, view.width);
+                }
+                else if (item != null)
+                {
+                    Rect row = new Rect(0f, y, view.width, height);
+                    if (Mouse.IsOver(row))
+                    {
+                        Widgets.DrawHighlight(row);
+                    }
+                    bool pinned = Pinned.Contains(item.Id);
+                    bool was = pinned;
+                    // Незакреплённое — пустая рамка, а не красный крестик (это не ошибка, просто не закреплено).
+                    Rect box = new Rect(0f, y + 1f, 20f, 20f);
+                    if (!pinned)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                        Widgets.DrawBox(box.ContractedBy(2f));
+                        GUI.color = Color.white;
+                    }
+                    Widgets.Checkbox(box.position, ref pinned, 20f, texUnchecked: BaseContent.ClearTex);
+                    if (pinned != was)
+                    {
+                        if (pinned) Pinned.Add(item.Id); else Pinned.Remove(item.Id);
+                        Save();
+                    }
+                    Widgets.Label(new Rect(28f, y + 1f, LabelW, height), item.Label);
+                    Widgets.Label(new Rect(28f + LabelW, y + 1f, view.width - 28f - LabelW, height), SafeValue(item) ?? "");
+                    TooltipHandler.TipRegion(row, item.Tip + (pinned ? "\n\nЗакреплено: видно и при закрытой панели." : "\n\nФлажок слева — закрепить."));
+                }
+                y += height;
+            }
+            Widgets.EndScrollView();
+        }
+
+        Widgets.DrawWindowBackground(tab);
+        if (Mouse.IsOver(tab))
+        {
+            Widgets.DrawHighlight(tab);
+        }
+        Text.Font = GameFont.Tiny;
+        Text.Anchor = TextAnchor.MiddleCenter;
+        Widgets.Label(tab, _open ? "◀" : "И\nн\nф\nо\n▶");
+        Text.Anchor = TextAnchor.UpperLeft;
+        Text.Font = GameFont.Small;
+        string keyText = _key != null ? " (" + _key.MainKeyLabel + ")" : "";
+        TooltipHandler.TipRegion(tab, (_open ? "Закрыть панель RWMLWC" : "Открыть панель RWMLWC: вся информация сетевой игры") + keyText);
+        if (Widgets.ButtonInvisible(tab))
+        {
+            Toggle();
+        }
+        // Щелчки и колесо над панелью не уходят в карту.
+        Event e = Event.current;
+        if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && (Mouse.IsOver(tab) || _open && Mouse.IsOver(panel)))
+        {
+            e.Use();
+        }
+    }
+
+    // ---------- закреплённое ----------
+
+    private static void DrawPinnedBlock()
+    {
+        List<string> lines = new List<string>();
+        foreach (Item item in Items)
+        {
+            if (!Pinned.Contains(item.Id))
+            {
+                continue;
+            }
+            string? value = SafeValue(item);
+            if (value != null)
+            {
+                lines.Add(value.Contains("\n") ? item.Label + ":\n  " + value.Replace("\n", "\n  ") : item.Label + ": " + value);
+            }
+        }
+        if (lines.Count == 0)
+        {
+            return;
+        }
+        Text.Font = GameFont.Tiny;
+        string text = string.Join("\n", lines);
+        Vector2 size = Text.CalcSize(text);
+        float w = size.x + 14f, h = size.y + 6f;
+        // По умолчанию — где была строка состояния: сверху справа, левее подсказок обучения.
+        float left = _blockLeft ?? UI.screenWidth - (8f + 200f + 8f) - w;
+        float x = Mathf.Clamp(left, 0f, UI.screenWidth - w);
+        float y = Mathf.Clamp(_blockTop ?? 8f, 0f, UI.screenHeight - h);
+        Rect r = new Rect(x, y, w, h);
+
+        Event e = Event.current;
+        if (e.type == EventType.MouseDown && e.button == 0 && Mouse.IsOver(r))
+        {
+            _dragging = true;
+            _grab = e.mousePosition - r.position;
+            e.Use();
+        }
+        else if (_dragging && e.type == EventType.MouseDrag)
+        {
+            Vector2 pos = e.mousePosition - _grab;
+            _blockLeft = Mathf.Clamp(pos.x, 0f, UI.screenWidth - w);
+            _blockTop = Mathf.Clamp(pos.y, 0f, UI.screenHeight - h);
+            e.Use();
+        }
+        else if (_dragging && e.rawType == EventType.MouseUp)
+        {
+            _dragging = false;
+            Save();
+            e.Use();
+        }
+
+        Widgets.DrawBoxSolid(r, new Color(0f, 0f, 0f, _dragging ? 0.7f : 0.45f));
+        if (Mouse.IsOver(r))
+        {
+            Widgets.DrawHighlight(r);
+        }
+        Widgets.Label(new Rect(r.x + 7f, r.y + 3f, r.width - 10f, r.height - 4f), text);
+        Text.Font = GameFont.Small;
+        TooltipHandler.TipRegion(r, "Закреплённое из панели RWMLWC (язычок слева). Перетащите мышью, чтобы переместить.");
+    }
+
+    // ---------- значения ----------
+
+    private static string? SafeValue(Item item)
+    {
+        try
+        {
+            return item.Value();
+        }
+        catch (Exception)
+        {
+            return "—";
+        }
+    }
+
+    private static string StateText()
+    {
+        switch (LockstepClient.CurrentState)
+        {
+            case LockstepClient.State.Connecting: return "подключение…";
+            case LockstepClient.State.WaitingWelcome: return "ожидание сервера…";
+            case LockstepClient.State.InSession: return "в сессии";
+            default: return LockstepClient.CurrentState.ToString();
+        }
+    }
+
+    private static string SpeedText()
+    {
+        TimeSpeed s = Find.TickManager?.CurTimeSpeed ?? TimeSpeed.Paused;
+        return s switch
+        {
+            TimeSpeed.Paused => "пауза",
+            TimeSpeed.Normal => "×1",
+            TimeSpeed.Fast => "×2",
+            TimeSpeed.Superfast => "×3",
+            TimeSpeed.Ultrafast => "×4",
+            _ => s.ToString(),
+        };
+    }
+
+    private static string AlarmText()
+    {
+        string s = RWMLWC.Client.Absence.IdleAlarm.StatusSuffix().TrimStart(' ', '·').Trim();
+        return s.Length == 0 ? "нет" : s;
+    }
+
+    private static string PlayersText()
+    {
+        if (SessionUi.Players.Count == 0)
+        {
+            return "—";
+        }
+        return string.Join("\n", SessionUi.Players.Select(p =>
+        {
+            string state = !p.Online ? "не в сети" : (p.PingMs >= 0 ? p.PingMs + " мс" : "—") + (p.Idle ? ", отошёл" : "");
+            string me = p.PlayerId == LockstepClient.PlayerId ? " (вы)" : "";
+            string colony = "";
+            var colonies = RWMLWC.Client.World.Colonies.Component;
+            if (colonies != null)
+            {
+                RimWorld.Planet.Settlement? own = colonies.OwnedBy(p.PlayerId);
+                RimWorld.Planet.Settlement? member = own == null ? colonies.MemberOf(p.PlayerId) : null;
+                colony = own != null ? ", колония «" + own.LabelCap + "»" : member != null ? ", соавтор «" + member.LabelCap + "»" : "";
+            }
+            return $"{p.PlayerId}. {p.Name}{me} — {state}{colony}";
+        }));
+    }
+
+    private static string DesyncText()
+    {
+        if (LockstepClient.LastDesyncTick < 0)
+        {
+            return "не было";
+        }
+        int ago = Mathf.Max(0, Mathf.RoundToInt(Time.realtimeSinceStartup - LockstepClient.LastDesyncAt));
+        string agoText = ago < 60 ? ago + " с назад" : (ago / 60) + " мин назад";
+        return $"{LockstepClient.ResyncsStarted}, последнее — тик {LockstepClient.LastDesyncTick} ({agoText})";
+    }
+
+    private static string FrozenText()
+    {
+        List<Map> frozen = Find.Maps.Where(m => MapSimState.For(m)?.frozen == true).ToList();
+        if (frozen.Count == 0)
+        {
+            return "нет";
+        }
+        return string.Join(", ", frozen.Select(m => m.Parent?.LabelCap ?? ("карта " + m.uniqueID)));
+    }
+
+    private static string AbsenceText(RWMLWC.Client.Maps.AbsenceMode mode) => mode switch
+    {
+        RWMLWC.Client.Maps.AbsenceMode.Stasis => "стазис",
+        RWMLWC.Client.Maps.AbsenceMode.Autopilot => "автопилот",
+        _ => mode.ToString(),
+    };
+
+    // ---------- настройка на диске ----------
+
+    private static void Load()
+    {
+        if (_loaded)
+        {
+            return;
+        }
+        _loaded = true;
+        foreach (string id in DefaultPinned)
+        {
+            Pinned.Add(id);
+        }
+        try
+        {
+            if (!System.IO.File.Exists(PathOnDisk))
+            {
+                return;
+            }
+            RWMLWC.Server.SettingsFile f = RWMLWC.Server.SettingsFile.LoadOrCreate(PathOnDisk, "");
+            string? pinned = f.GetString("info_pinned");
+            if (pinned != null)
+            {
+                Pinned.Clear();
+                foreach (string id in pinned.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    Pinned.Add(id.Trim());
+                }
+            }
+            if (f.GetString("info_left") != null)
+            {
+                _blockLeft = (float)f.GetDouble("info_left", 0, 0, 100000);
+            }
+            if (f.GetString("info_top") != null)
+            {
+                _blockTop = (float)f.GetDouble("info_top", 8, 0, 100000);
+            }
+            _open = f.GetInt("info_open", 0, 0, 1) == 1;
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static void Save()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathOnDisk)!);
+            List<string> lines = new List<string>
+            {
+                "# Панель RWMLWC: закреплённые пункты, место их блока (пиксели интерфейса от левого и верхнего края), открыта ли панель.",
+                "# Удалите файл, чтобы вернуть всё по умолчанию.",
+                "info_pinned = " + string.Join(",", Items.Where(i => Pinned.Contains(i.Id)).Select(i => i.Id)),
+                "info_open = " + (_open ? "1" : "0"),
+            };
+            if (_blockLeft.HasValue)
+            {
+                lines.Add("info_left = " + _blockLeft.Value.ToString("0", CultureInfo.InvariantCulture));
+            }
+            if (_blockTop.HasValue)
+            {
+                lines.Add("info_top = " + _blockTop.Value.ToString("0", CultureInfo.InvariantCulture));
+            }
+            System.IO.File.WriteAllLines(PathOnDisk, lines);
+        }
+        catch (Exception)
+        {
+        }
+    }
+}
+
+/// <summary>Замеры для панели: FPS по кадрам интерфейса, TPS и среднее время тика — раз в секунду реального времени.</summary>
+internal static class Perf
+{
+    private static readonly Stopwatch TickWatch = new Stopwatch();
+    private static float _windowStart = -1f;
+    private static int _frames;
+    private static int _ticksAtStart;
+    private static double _tickMsSum;
+    private static int _tickCount;
+
+    public static float Fps { get; private set; }
+    public static float Tps { get; private set; }
+    public static float TickMs { get; private set; }
+
+    public static string TpsText()
+    {
+        TickManager? tm = Find.TickManager;
+        if (tm == null || tm.Paused)
+        {
+            return Tps.ToString("0") + " (пауза)";
+        }
+        return Tps.ToString("0") + " / " + (60f * tm.TickRateMultiplier).ToString("0");
+    }
+
+    public static void Frame()
+    {
+        float now = Time.realtimeSinceStartup;
+        int ticks = Find.TickManager?.TicksGame ?? 0;
+        if (_windowStart < 0f)
+        {
+            _windowStart = now;
+            _ticksAtStart = ticks;
+            return;
+        }
+        _frames++;
+        float span = now - _windowStart;
+        if (span < 1f)
+        {
+            return;
+        }
+        Fps = _frames / span;
+        Tps = Mathf.Max(0, ticks - _ticksAtStart) / span;
+        TickMs = _tickCount > 0 ? (float)(_tickMsSum / _tickCount) : 0f;
+        _frames = 0;
+        _windowStart = now;
+        _ticksAtStart = ticks;
+        _tickMsSum = 0;
+        _tickCount = 0;
+    }
+
+    public static void TickBegin() => TickWatch.Restart();
+
+    public static void TickEnd()
+    {
+        if (!TickWatch.IsRunning)
+        {
+            return;
+        }
+        TickWatch.Stop();
+        _tickMsSum += TickWatch.Elapsed.TotalMilliseconds;
+        _tickCount++;
+    }
+}
+
+[HarmonyPatch(typeof(TickManager), nameof(TickManager.DoSingleTick))]
+internal static class Patch_TickManager_DoSingleTick_Perf
+{
+    [HarmonyPriority(Priority.First)]
+    private static void Prefix() => Perf.TickBegin();
+
+    [HarmonyPriority(Priority.Last)]
+    private static void Finalizer() => Perf.TickEnd();
+}

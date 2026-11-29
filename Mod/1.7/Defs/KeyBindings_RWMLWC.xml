@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- Панель RWMLWC слева (вся информация сетевой игры): открыть/закрыть. -->
+  <KeyBindingDef ParentName="GameKeyBinding">
+    <defName>RWMLWC_ToggleInfoPanel</defName>
+    <label>RWMLWC: панель информации</label>
+    <defaultKeyCodeA>F9</defaultKeyCodeA>
+  </KeyBindingDef>
+</Defs>
