@@ -687,6 +687,31 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "beds")
+        {
+            sessionSteps.Enqueue((startTick + 300, "beds: assign", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                List<Pawn> cols = map.mapPawns.FreeColonistsSpawned.OrderBy(p => p.thingIDNumber).ToList();
+                if (bedIds.Count < 2 || cols.Count < 2) { Note("beds: not enough"); return; }
+                Building_Bed b0 = (Building_Bed)ValueCodec.FindThing(map, bedIds[0])!;
+                Building_Bed b1 = (Building_Bed)ValueCodec.FindThing(map, bedIds[1])!;
+                int before = LockstepClient.CommandsSent;
+                // Как кнопки окна «Назначить владельца».
+                b0.CompAssignableToPawn.TryAssignPawn(cols[0]);
+                b1.CompAssignableToPawn.TryAssignPawn(cols[1]);
+                Note($"beds: assign {cols[0].LabelShort}->{b0.thingIDNumber}, {cols[1].LabelShort}->{b1.thingIDNumber}: sent={LockstepClient.CommandsSent - before}, local owners {b0.OwnersForReading.Count}");
+            }));
+            sessionSteps.Enqueue((startTick + 450, "beds: unassign", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Building_Bed b1 = (Building_Bed)ValueCodec.FindThing(map, bedIds[1])!;
+                Pawn? owner = b1.OwnersForReading.FirstOrDefault();
+                if (owner == null) { Note("beds: no owner to unassign"); return; }
+                b1.CompAssignableToPawn.TryUnassignPawn(owner);
+                Note($"beds: unassign {owner.LabelShort} from {b1.thingIDNumber}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "prisoner")
         {
             sessionSteps.Enqueue((startTick + 300, "prisoner: modes", () =>
@@ -1141,6 +1166,21 @@ public static class TestAutomation
                 case "areas":
                 case "surgery":
                     break;
+                case "beds":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef bedDef = ThingDefOf.Bed;
+                        for (int i = 0; i < 2; i++)
+                        {
+                            IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(-8 + i * 3, 0, -8), m0, 10f, x => GenConstruct.CanPlaceBlueprintAt(bedDef, x, Rot4.North, m0).Accepted);
+                            Thing bed = ThingMaker.MakeThing(bedDef, GenStuff.DefaultStuffFor(bedDef));
+                            bed.SetFaction(Faction.OfPlayer);
+                            GenSpawn.Spawn(bed, c, m0, Rot4.North);
+                            bedIds.Add(bed.thingIDNumber);
+                        }
+                        Note($"beds: {string.Join(",", bedIds)}");
+                        break;
+                    }
                 case "prisoner":
                     {
                         Map m0 = Find.Maps[0];
@@ -2146,6 +2186,7 @@ public static class TestAutomation
     private static int growthChildId = -1;
     private static int genesAsmId = -1;
     private static int prisonerId = -1;
+    private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
     private static int turretPreyId = -1;
     private static int ritualStart = -1;
@@ -3911,6 +3952,10 @@ public static class TestAutomation
         {
             Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
                 .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
+        }
+        if (bedIds.Count > 0 && Find.Maps.Count > 0)
+        {
+            Note("summary: beds " + string.Join(", ", bedIds.Select(id => ValueCodec.FindThing(Find.Maps[0], id) is Building_Bed b ? $"{id}:[{string.Join("|", b.OwnersForReading.Select(o => o.thingIDNumber))}]" : $"{id}:gone")));
         }
         if (prisonerId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], prisonerId) is Pawn ppr && ValueCodec.FindThing(Find.Maps[0], slaveId) is Pawn psl)
         {
