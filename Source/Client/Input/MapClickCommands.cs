@@ -57,9 +57,9 @@ public static class MapClickCommands
             Log.Error("[RWMLWC] правый щелчок: ошибка построения приказов: " + ex);
         }
         bool empty = options == null || options.Count == 0;
-        if (IsGroupGoto(options, context))
+        if (IsGroupGoto(options, context) || VehicleFrameworkCompat.IsInteractiveGoto(options, context))
         {
-            return true; // интерактивная расстановка группы; итоговые приказы перехватит PawnGotoAction
+            return true; // интерактивная расстановка группы/машин; итоговые приказы перехватит PawnGotoAction
         }
         ev.Use();
         if (empty)
@@ -127,7 +127,7 @@ public static class MapClickCommands
             return;
         }
         List<FloatMenuOption> options = FloatMenuMakerMap.GetOptions(pawns, clickPos, out FloatMenuContext context);
-        if (options == null || options.Count == 0 || IsGroupGoto(options, context))
+        if (options == null || options.Count == 0 || IsGroupGoto(options, context) || VehicleFrameworkCompat.IsInteractiveGoto(options, context))
         {
             return; // пока команда шла, приказ стал невозможен
         }
@@ -148,6 +148,7 @@ public static class MapClickCommands
         int pawnId = r.ReadInt32();
         IntVec3 clickCell = ValueCodec.ReadCell(ref r);
         IntVec3 gotoLoc = ValueCodec.ReadCell(ref r);
+        int vehicleRot = r.Remaining >= 4 ? r.ReadInt32() : -1; // машина Vehicle Framework: поворот
         if (!(ValueCodec.FindThing(map, pawnId) is Pawn pawn) || !pawn.Drafted || !gotoLoc.InBounds(map))
         {
             return;
@@ -155,6 +156,11 @@ public static class MapClickCommands
         if (RWMLWC.Client.Maps.SquadRules.RejectAtExecution(RWMLWC.Client.Maps.SquadRules.Forbidden(pawn, CommandBus.CurrentPlayerId), CommandBus.CurrentSeq))
         {
             return; // отряды (T-061)
+        }
+        if (vehicleRot >= 0)
+        {
+            VehicleFrameworkCompat.ExecuteGoto(clickCell, pawn, gotoLoc, vehicleRot);
+            return;
         }
         FloatMenuOptionProvider_DraftedMove.PawnGotoAction(clickCell, pawn, gotoLoc);
     }
