@@ -687,6 +687,23 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "surgery")
+        {
+            // Вкладка «Здоровье»: операции без части тела и с частью тела — как выбор в меню «Добавить счёт».
+            sessionSteps.Enqueue((startTick + 300, "surgery: add bills", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Pawn? p = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
+                RecipeDef? an = DefDatabase<RecipeDef>.GetNamedSilentFail("Anesthetize");
+                RecipeDef? rem = DefDatabase<RecipeDef>.GetNamedSilentFail("RemoveBodyPart");
+                if (p == null || an == null || rem == null) { Note("surgery: nothing"); return; }
+                BodyPartRecord leg = p.RaceProps.body.AllParts.First(x => x.def.defName == "Leg");
+                int before = LockstepClient.CommandsSent;
+                HealthCardUtility.CreateSurgeryBill(p, an, null);
+                HealthCardUtility.CreateSurgeryBill(p, rem, leg);
+                Note($"surgery: 2 bills for {p.LabelShort}, sent={LockstepClient.CommandsSent - before}, local bills {p.BillStack.Count}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "turret")
         {
             sessionSteps.Enqueue((startTick + 400, "turret: order attack", () =>
@@ -1075,6 +1092,7 @@ public static class TestAutomation
                     break;
                 case "policies":
                 case "areas":
+                case "surgery":
                     break;
                 case "turret":
                     {
@@ -3790,6 +3808,11 @@ public static class TestAutomation
         if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
         {
             Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].mapPawns.FreeColonistsSpawned.Any(x => x.BillStack.Count > 0))
+        {
+            Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
+                .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
         }
         if (turretId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], turretId) is Building_TurretGun tg)
         {
