@@ -263,6 +263,10 @@ public static class TestAutomation
                 case "modsitesfight":
                     modSitesFight = value == "1";
                     break;
+                case "modeventsonly":
+                    // modevents: только эти события (через «|»), например модов с пометками в таблице совместимости.
+                    modEventsOnly = new HashSet<string>(value.Split('|').Where(s => s.Length > 0));
+                    break;
                 case "modsitesmax":
                     if (int.TryParse(value, out int maxSites) && maxSites >= 1 && maxSites <= 20)
                     {
@@ -2849,6 +2853,7 @@ public static class TestAutomation
     // --- сценарий modevents (T-084): события и задания модов в тике у всех клиентов ---
 
     private static int modEventsStart = -1;
+    private static HashSet<string>? modEventsOnly;
     private static List<IncidentDef>? modIncidents;
     private static List<QuestScriptDef>? modQuests;
 
@@ -2876,14 +2881,32 @@ public static class TestAutomation
         }
         int round = (elapsed - 600) / 100;
         modIncidents ??= DefDatabase<IncidentDef>.AllDefsListForReading
-            .Where(d => d.modContentPack != null && !d.modContentPack.IsOfficialMod && HasWorker(d))
+            .Where(d => d.modContentPack != null && !d.modContentPack.IsOfficialMod && (modEventsOnly == null || modEventsOnly.Contains(d.defName)) && HasWorker(d))
             .OrderBy(d => d.modContentPack!.PackageId).ThenBy(d => d.defName).ToList();
         modQuests ??= DefDatabase<QuestScriptDef>.AllDefsListForReading
-            .Where(d => d.modContentPack != null && !d.modContentPack.IsOfficialMod && d.root != null && !d.isRootSpecial)
+            .Where(d => modEventsOnly == null && d.modContentPack != null && !d.modContentPack.IsOfficialMod && d.root != null && !d.isRootSpecial)
             .OrderBy(d => d.modContentPack!.PackageId).ThenBy(d => d.defName).ToList();
         if (round == 0)
         {
             Note($"modevents: {modIncidents.Count} incidents, {modQuests.Count} quests from mods");
+            // Условия модов напрямую (событие могло отказаться: CanFireNow) — у всех в тике.
+            foreach (string name in modEventsOnly ?? new HashSet<string>())
+            {
+                GameConditionDef? gc = DefDatabase<GameConditionDef>.GetNamedSilentFail(name);
+                if (gc == null)
+                {
+                    continue;
+                }
+                try
+                {
+                    Find.World.gameConditionManager.RegisterCondition(GameConditionMaker.MakeCondition(gc, 60000));
+                    Note($"modevents: condition {gc.defName} ({gc.modContentPack?.Name}) started");
+                }
+                catch (Exception ex)
+                {
+                    Note($"modevents: condition {gc.defName} FAILED: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
         }
         Map map = Find.Maps[0];
         List<string> done = new List<string>();
