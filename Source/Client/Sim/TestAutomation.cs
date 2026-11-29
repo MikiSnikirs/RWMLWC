@@ -686,6 +686,39 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "policies")
+        {
+            // Окно политик одежды: «Новая», «Копировать», «По умолчанию», «Удалить» — как кнопки окна.
+            sessionSteps.Enqueue((startTick + 300, "policies: open + new", () =>
+            {
+                Dialog_ManageApparelPolicies d = new Dialog_ManageApparelPolicies(Current.Game.outfitDatabase.DefaultOutfit());
+                Find.WindowStack.Add(d);
+                HarmonyLib.Traverse t = HarmonyLib.Traverse.Create(d);
+                t.Property("SelectedPolicy").SetValue(t.Method("CreateNewPolicy").GetValue());
+                Note("policies: new pressed");
+            }));
+            sessionSteps.Enqueue((startTick + 400, "policies: copy", () =>
+            {
+                Window? d = Find.WindowStack.Windows.FirstOrDefault(w => w is Dialog_ManageApparelPolicies);
+                ApparelPolicy src = Current.Game.outfitDatabase.AllOutfits.OrderBy(p => p.id).Last(p => p.id >= 0);
+                if (d == null) { Note("policies: no window"); return; }
+                HarmonyLib.Traverse t = HarmonyLib.Traverse.Create(d);
+                Policy val = t.Method("CreateNewPolicy").GetValue<Policy>();
+                val.CopyFrom(src);
+                t.Property("SelectedPolicy").SetValue(val);
+                Note($"policies: copy of {src.id} pressed");
+            }));
+            sessionSteps.Enqueue((startTick + 500, "policies: default + delete", () =>
+            {
+                Window? d = Find.WindowStack.Windows.FirstOrDefault(w => w is Dialog_ManageApparelPolicies);
+                if (d == null) { Note("policies: no window"); return; }
+                List<ApparelPolicy> all = Current.Game.outfitDatabase.AllOutfits.OrderBy(p => p.id).ToList();
+                HarmonyLib.Traverse t = HarmonyLib.Traverse.Create(d);
+                t.Method("SetDefaultPolicy", new[] { typeof(ApparelPolicy) }).GetValue(all[all.Count - 1]);
+                AcceptanceReport rep = t.Method("TryDeletePolicy", new[] { typeof(ApparelPolicy) }).GetValue<AcceptanceReport>(all[1]);
+                Note($"policies: default {all[all.Count - 1].id}, delete {all[1].id} accepted={rep.Accepted}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "naming")
         {
             // Итог окна — как кнопка «Готово» (оба имени).
@@ -990,6 +1023,8 @@ public static class TestAutomation
                     break;
                 case "ritual":
                     ritualStart = Find.TickManager.TicksGame;
+                    break;
+                case "policies":
                     break;
                 case "psyritual":
                     PsyRitualSpawnSpot();
@@ -3669,6 +3704,10 @@ public static class TestAutomation
         if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
         {
             Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
+        }
+        if (Current.Game != null)
+        {
+            Note("summary: apparel policies " + string.Join(", ", Current.Game.outfitDatabase.AllOutfits.OrderBy(p => p.id).Select(p => $"{p.id}:{p.label}")) + $"; default {Current.Game.outfitDatabase.DefaultOutfit()?.id}");
         }
         if (Find.Maps.Count > 0 && Find.Maps[0].Parent is Settlement nst && nst.namedByPlayer)
         {

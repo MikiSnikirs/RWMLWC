@@ -1117,6 +1117,11 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == PolicySync.OpPolicy)
+        {
+            PolicySync.Execute(ref r);
+            return;
+        }
         if (op == NamingSync.OpName)
         {
             NamingSync.Execute(ref r);
