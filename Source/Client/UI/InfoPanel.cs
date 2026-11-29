@@ -205,10 +205,10 @@ internal static class InfoPanel
             rows.Add((null, item, h));
         }
         float contentH = rows.Sum(r => r.height) + 8f;
-        float bottom = ControlsTop > 0f ? ControlsTop - 6f : UI.screenHeight - 260f;
-        // Не выше 160: сверху справа — подсказки «Обучение».
-        float panelH = Mathf.Min(contentH + 36f + 26f, bottom - 160f);
-        Rect panel = new Rect(UI.screenWidth - PanelW - 8f, bottom - panelH, PanelW, panelH);
+        // Слева: сверху — от 18% высоты экрана, снизу — не ниже кнопок «Проекты»/«Работа» и подписей местности.
+        float top = Mathf.Round(UI.screenHeight * 0.18f);
+        float panelH = Mathf.Min(contentH + 36f + 26f, UI.screenHeight - top - 110f);
+        Rect panel = new Rect(8f, top, PanelW, panelH);
 
         ModStyle.DrawBackground(panel);
         Rect inner = panel.ContractedBy(6f);
@@ -334,46 +334,47 @@ internal static class InfoPanel
         {
             top = bar.DrawLocs.Max(v => v.y) + bar.Size.y + 20f;
         }
-        const float baseSize = 30f;
+        // Значок неподвижен и крупный; анимируется только подложка (выскок, мигание и пульс — мягко и медленно).
+        const float baseSize = 40f;
         float scale = 1f;
         float flash = 0f;
         float t = now - _popStart;
-        if (t < 0.9f)
+        if (t < 1.4f)
         {
-            // Выскок: быстрый рост и затухающее покачивание.
-            float k = t / 0.9f;
-            scale = 1f + 0.9f * Mathf.Exp(-4f * k) * Mathf.Abs(Mathf.Cos(k * 9f));
+            // Выскок нового уведомления: подложка вырастает и затухающе покачивается, вспышка гаснет.
+            float k = t / 1.4f;
+            scale = 1f + 0.55f * Mathf.Exp(-3.5f * k) * Mathf.Abs(Mathf.Cos(k * 7f));
             flash = 1f - k;
         }
         else if (unseen > 0)
         {
-            scale = 1f + 0.14f * (0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 1.1f));
+            // Непросмотренные: медленная волна размера и яркости (период 2,6 с).
+            float wave = 0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 2.6f);
+            scale = 1f + 0.12f * wave;
         }
+        Rect r = new Rect(UI.screenWidth / 2f - baseSize / 2f, top, baseSize, baseSize);
         float size = baseSize * scale;
-        Rect r = new Rect(UI.screenWidth / 2f - size / 2f, top + (baseSize - size) / 2f, size, size);
-
+        Rect bg = new Rect(r.center.x - size / 2f, r.center.y - size / 2f, size, size);
         if (unseen > 0)
         {
-            float blink = 0.6f + 0.4f * Mathf.PingPong(now * 1.8f, 1f);
-            Widgets.DrawBoxSolid(r, new Color(0.95f, 0.62f, 0.12f, blink));
+            float glow = 0.72f + 0.28f * (0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 2.6f));
+            Widgets.DrawBoxSolid(bg, new Color(0.95f, 0.62f, 0.12f, glow));
         }
         else
         {
-            Widgets.DrawBoxSolid(r, new Color(0.07f, 0.08f, 0.09f, Mouse.IsOver(r) ? 0.9f : ModStyle.Opacity));
+            Widgets.DrawBoxSolid(bg, new Color(0.07f, 0.08f, 0.09f, Mouse.IsOver(r) ? 0.9f : ModStyle.Opacity));
         }
         if (flash > 0f)
         {
-            Widgets.DrawBoxSolid(r, new Color(1f, 1f, 1f, 0.7f * flash));
+            Widgets.DrawBoxSolid(bg, new Color(1f, 1f, 1f, 0.6f * flash));
         }
-        GUI.color = unseen > 0 ? new Color(0.1f, 0.07f, 0.02f) : new Color(1f, 1f, 1f, 0.8f);
-        GUI.DrawTexture(r.ContractedBy(size * 0.16f), ModTex.Bell);
-        GUI.color = Color.white;
+        GUI.DrawTexture(r.ContractedBy(4f), ModTex.Bell);
         if (Mouse.IsOver(r))
         {
             Widgets.DrawHighlight(r);
         }
-        // Число уведомлений — значок в углу.
-        Rect badge = new Rect(r.xMax - 9f, r.y - 7f, 16f, 16f);
+        // Число уведомлений — значок в углу (тоже неподвижен).
+        Rect badge = new Rect(r.xMax - 10f, r.y - 8f, 18f, 18f);
         Widgets.DrawBoxSolid(badge, new Color(0.75f, 0.1f, 0.1f, 0.95f));
         Text.Font = GameFont.Tiny;
         Text.Anchor = TextAnchor.MiddleCenter;
@@ -740,6 +741,9 @@ internal static class Patch_PlaySettings_ModButtons
             {
                 InfoPanel.Toggle();
             }
+            // ButtonIcon сдвигает ряд на 24 без зазора, а игровые переключатели — на 24 + зазор: без Gap кнопки
+            // не попадали в столбцы игровых.
+            row.Gap(row.CellGap);
         }
         string tip = "RWMLWC: игроки и чат";
         if (SessionUi.Unread > 0) tip += $" (новых сообщений: {SessionUi.Unread})";
@@ -751,15 +755,24 @@ internal static class Patch_PlaySettings_ModButtons
             if (open != null) open.Close();
             else Find.WindowStack.Add(new Dialog_Session());
         }
-        if (!worldView && LockstepClient.InSession && row.ButtonIcon(ModTex.Maps, "RWMLWC: карты и права игроков"))
+        row.Gap(row.CellGap);
+        if (!worldView && LockstepClient.InSession)
         {
-            RWMLWC.Client.Maps.Dialog_MapAccess? open = Find.WindowStack.WindowOfType<RWMLWC.Client.Maps.Dialog_MapAccess>();
-            if (open != null) open.Close();
-            else Find.WindowStack.Add(new RWMLWC.Client.Maps.Dialog_MapAccess());
+            if (row.ButtonIcon(ModTex.Maps, "RWMLWC: карты и права игроков"))
+            {
+                RWMLWC.Client.Maps.Dialog_MapAccess? open = Find.WindowStack.WindowOfType<RWMLWC.Client.Maps.Dialog_MapAccess>();
+                if (open != null) open.Close();
+                else Find.WindowStack.Add(new RWMLWC.Client.Maps.Dialog_MapAccess());
+            }
+            row.Gap(row.CellGap);
         }
-        if (LockstepClient.InSession && row.ButtonIcon(ModTex.Sos, "RWMLWC: SOS — позвать остальных игроков на помощь сюда (туда, куда смотрит камера)"))
+        if (LockstepClient.InSession)
         {
-            RWMLWC.Client.Absence.Sos.Send();
+            if (row.ButtonIcon(ModTex.Sos, "RWMLWC: SOS — позвать остальных игроков на помощь сюда (туда, куда смотрит камера)"))
+            {
+                RWMLWC.Client.Absence.Sos.Send();
+            }
+            row.Gap(row.CellGap);
         }
         InfoPanel.ControlsTop = row.FinalY;
     }
