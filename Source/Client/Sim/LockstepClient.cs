@@ -468,6 +468,9 @@ public static class LockstepClient
     }
 
     /// <summary>Отправить команду игрока серверу. Исполнится у всех, когда вернётся в общем порядке.</summary>
+    /// <summary>Отправлено команд по видам (CommandKinds) с запуска игры — для сводок тестов и поиска повторов.</summary>
+    public static readonly Dictionary<int, int> SentByKind = new Dictionary<int, int>();
+
     public static int SendCommand(int mapId, int kind, PermissionLevel required, byte[] payload)
     {
         IConnection? conn = connection;
@@ -486,6 +489,13 @@ public static class LockstepClient
         }
         int clientSeq = nextClientSeq++;
         PlayerCommandsSent++;
+        SentByKind.TryGetValue(kind, out int n);
+        SentByKind[kind] = ++n;
+        if (n == 500)
+        {
+            // Игрок столько одинаковых команд руками не отдаёт: скорее всего, интерфейс мода шлёт их каждый кадр.
+            Log.Warning($"[RWMLWC] команд вида {kind} отправлено уже {n} — похоже на повтор каждый кадр. Откуда:\n{Environment.StackTrace}");
+        }
         conn.Send(new CommandMessage
         {
             ClientSeq = clientSeq,

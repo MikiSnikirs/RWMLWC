@@ -572,6 +572,13 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 2000, "players: bill forever", PlayersBillForever));
             sessionSteps.Enqueue((startTick + 2250, "players: accept quest", PlayersAcceptQuest));
         }
+        if (cfg.issuer && cfg.scenario == "vehicles")
+        {
+            // Vehicle Framework: посадка через меню, призыв машины, одиночный и групповой приказ ехать.
+            sessionSteps.Enqueue((startTick + 250, "vehicles: board click", VehiclesBoard));
+            sessionSteps.Enqueue((startTick + 550, "vehicles: board choose", () => Note($"vehicles: board: menu first option sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
+            sessionSteps.Enqueue((startTick + 1300, "vehicles: draft", VehiclesDraft));
+            sessionSteps.Enqueue((startTick + 1450, "vehicles: drive", VehiclesDrive));        }
         if (cfg.issuer && cfg.scenario == "rightclick")
         {
             sessionSteps.Enqueue((startTick + 300, "rightclick: draft", GizmoDraft));
@@ -941,6 +948,9 @@ public static class TestAutomation
                     break;
                 case "players":
                     playersStart = Find.TickManager.TicksGame;
+                    break;
+                case "vehicles":
+                    VehiclesSpawn();
                     break;
                 case "modwindows":
                     ModMechSpawn();
@@ -1774,6 +1784,172 @@ public static class TestAutomation
     }
 
     /// <summary>У всех клиентов в тике: по 3 постройки каждого мода — одинаково (порядок по именам, клетки от центра).</summary>
+    // --- сценарий vehicles: Vehicle Framework ---
+
+    private static readonly List<int> vehicleIds = new List<int>();
+
+    private static List<Pawn> Vehicles(Map map) => vehicleIds.Select(id => ValueCodec.FindThing(map, id) as Pawn).Where(p => p != null && p.Spawned).Select(p => p!).ToList();
+
+    /// <summary>У всех в тике: две наземные машины (первые по defName VehicleDef с типом Land) с полным баком.</summary>
+    private static void VehiclesSpawn()
+    {
+        Map map = Find.Maps[0];
+        System.Type? vdefType = HarmonyLib.AccessTools.TypeByName("Vehicles.VehicleDef");
+        System.Type? spawner = HarmonyLib.AccessTools.TypeByName("Vehicles.VehicleSpawner");
+        if (vdefType == null || spawner == null)
+        {
+            Note("vehicles: Vehicle Framework not loaded");
+            return;
+        }
+        System.Reflection.FieldInfo? typeField = HarmonyLib.AccessTools.Field(vdefType, "vehicleType");
+        List<ThingDef> defs = DefDatabase<ThingDef>.AllDefsListForReading
+            .Where(d => vdefType.IsInstanceOfType(d) && (typeField == null || typeField.GetValue(d)?.ToString() == "Land") && !d.defName.Contains("Blueprint"))
+            .OrderBy(d => d.defName).ToList();
+        System.Reflection.MethodInfo? gen = HarmonyLib.AccessTools.Method(spawner, "GenerateVehicle", new[] { vdefType, typeof(Faction) });
+        IntVec3 center = map.Center + new IntVec3(8, 0, -8);
+        foreach (ThingDef def in defs.Take(2))
+        {
+            try
+            {
+                Pawn vehicle = (Pawn)gen!.Invoke(null, new object[] { def, Faction.OfPlayer })!;
+                IntVec3 cell = CellFinder.RandomClosewalkCellNear(center + new IntVec3(vehicleIds.Count * 6, 0, 0), map, 4);
+                GenSpawn.Spawn(vehicle, cell, map);
+                foreach (ThingComp comp in vehicle.AllComps)
+                {
+                    System.Reflection.MethodInfo? refuel = HarmonyLib.AccessTools.Method(comp.GetType(), "Refuel", new[] { typeof(float) });
+                    refuel?.Invoke(comp, new object[] { 10000f });
+                }
+                vehicleIds.Add(vehicle.thingIDNumber);
+                Note($"vehicles: spawned {def.defName} ({def.modContentPack?.Name}) id {vehicle.thingIDNumber} at {cell}");
+            }
+            catch (Exception ex)
+            {
+                Note($"vehicles: spawn {def.defName} FAILED: {ex.GetType().Name}: {ex.InnerException?.Message ?? ex.Message}");
+            }
+        }
+        if (defs.Count == 0)
+        {
+            Note("vehicles: no land vehicle defs");
+        }
+    }
+
+    /// <summary>Только у автора: колонист призван, правый щелчок по машине, в меню — пункт с именем машины (посадка).</summary>
+    private static void VehiclesBoard()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> vs = Vehicles(map);
+        Pawn? colonist = map.mapPawns.FreeColonistsSpawned.Where(p => !vehicleIds.Contains(p.thingIDNumber)).OrderBy(p => p.thingIDNumber).FirstOrDefault();
+        if (vs.Count == 0 || colonist == null)
+        {
+            Note("vehicles: board: nothing to board");
+            return;
+        }
+        SelectOnly(colonist);
+        if (!colonist.Drafted)
+        {
+            GizmoCommands.SendClick(map, colonist, g => g is Command_Toggle t && t.hotKey == KeyBindingDefOf.Command_ColonistDraft);
+        }
+        List<FloatMenuOption> options = FloatMenuMakerMap.GetOptions(new List<Pawn> { colonist }, vs[0].DrawPos, out FloatMenuContext _);
+        Note($"vehicles: board: options for {colonist.LabelShort} at {vs[0].LabelShort}: [{string.Join(" | ", options.Select(o => o.Label))}]");
+        // VF: «Board as driver [1]» / «Board as gunner» / «Board as passenger» (переводы — по ключу VF_BoardVehicleRole…); берём первый — водитель.
+        FloatMenuOption? board = options.FirstOrDefault(o => !o.Disabled && !o.isGoto);
+        if (board == null)
+        {
+            Note("vehicles: board: no board option");
+            return;
+        }
+        // Как игрок: правый щелчок по машине (команда) — у всех открывается меню; выбор строки — следующий шаг.
+        MapClickCommands.Send(map, vs[0].DrawPos);
+        Note($"vehicles: board: right click on {vs[0].LabelShort} sent (first option '{board.Label}')");
+    }
+
+    /// <summary>Только у автора: призвать первую машину её кнопкой призыва.</summary>
+    private static void VehiclesDraft()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> vs = Vehicles(map);
+        if (vs.Count == 0)
+        {
+            Note("vehicles: draft: no vehicle");
+            return;
+        }
+        SelectOnly(vs[0]);
+        List<string> labels = vs[0].GetGizmos().OfType<Command>().Select(c => c.defaultLabel ?? c.GetType().Name).ToList();
+        bool sent = GizmoCommands.SendClick(map, vs[0], g => g is Command_Toggle t && t.hotKey == KeyBindingDefOf.Command_ColonistDraft);
+        Note($"vehicles: draft {vs[0].LabelShort}: sent={sent}; gizmos [{string.Join(", ", labels)}]");
+    }
+
+    /// <summary>Только у автора: правый щелчок в 12 клетках — машина едет (меню VF «Идти сюда»).</summary>
+    private static void VehiclesDrive()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> vs = Vehicles(map);
+        if (vs.Count == 0)
+        {
+            Note("vehicles: drive: no vehicle");
+            return;
+        }
+        SelectOnly(vs[0]);
+        IntVec3 cell = CellFinder.StandableCellNear(vs[0].Position + new IntVec3(12, 0, 6), map, 6f);
+        // Как игрок: правый щелчок открывает у автора расстановку VF, отпускание кнопки — ConfirmOrientation.
+        int before = LockstepClient.CommandsSent;
+        List<FloatMenuOption> options = FloatMenuMakerMap.GetOptions(new List<Pawn> { vs[0] }, cell.ToVector3Shifted(), out FloatMenuContext _);
+        FloatMenuOption? go = FloatMenuMakerMap.GetAutoTakeOption(options);
+        string confirmed = ConfirmVehicleOrientation(go);
+        Note($"vehicles: drive {vs[0].LabelShort} from {vs[0].Position} to {cell}, drafted={vs[0].Drafted}, option={go?.Label ?? "-"}, {confirmed}, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    /// <summary>Только у автора: обе машины выделены, правый щелчок — групповой приказ (у VF свой PawnGotoAction).</summary>
+    private static void VehiclesGroupDrive()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> vs = Vehicles(map);
+        if (vs.Count < 2)
+        {
+            Note("vehicles: group drive: need two vehicles");
+            return;
+        }
+        Find.Selector.ClearSelection();
+        foreach (Pawn v in vs)
+        {
+            if (!v.Drafted)
+            {
+                SelectOnly(v);
+                GizmoCommands.SendClick(map, v, g => g is Command_Toggle t && t.hotKey == KeyBindingDefOf.Command_ColonistDraft);
+            }
+        }
+        Find.Selector.ClearSelection();
+        foreach (Pawn v in vs)
+        {
+            Find.Selector.Select(v, playSound: false, forceDesignatorDeselect: false);
+        }
+        IntVec3 cell = CellFinder.StandableCellNear(vs[0].Position + new IntVec3(-10, 0, 10), map, 6f);
+        int before = LockstepClient.CommandsSent;
+        List<FloatMenuOption> options = FloatMenuMakerMap.GetOptions(vs, cell.ToVector3Shifted(), out FloatMenuContext _);
+        FloatMenuOption? go = options.FirstOrDefault(o => o.isGoto && !o.Disabled);
+        string confirmed = ConfirmVehicleOrientation(go);
+        Note($"vehicles: group drive to {cell}: options [{string.Join(" | ", options.Select(o => o.Label))}], {confirmed}, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    /// <summary>Выбрать пункт «ехать» (открывает расстановку VF) и сразу подтвердить её, как отпускание правой кнопки.</summary>
+    private static string ConfirmVehicleOrientation(FloatMenuOption? go)
+    {
+        if (go == null)
+        {
+            return "no goto option";
+        }
+        go.Chosen(true, null);
+        System.Type? ctrl = HarmonyLib.AccessTools.TypeByName("Vehicles.VehicleOrientationController");
+        object? inst = ctrl == null ? null : HarmonyLib.AccessTools.Property(ctrl, "Instance")?.GetValue(null) ?? HarmonyLib.AccessTools.Field(ctrl, "instance")?.GetValue(null);
+        System.Reflection.MethodInfo? confirm = ctrl == null ? null : HarmonyLib.AccessTools.Method(ctrl, "ConfirmOrientation");
+        if (inst == null || confirm == null)
+        {
+            return "no orientation controller";
+        }
+        confirm.Invoke(inst, null);
+        return "orientation confirmed";
+    }
+
     // --- сценарий players: действия игроков ---
 
     private static int playersStart = -1;
@@ -3286,6 +3462,12 @@ public static class TestAutomation
         {
             return;
         }
+        if (vehicleIds.Count > 0 && Find.Maps.Count > 0)
+        {
+            Note("summary: vehicles " + string.Join(", ", vehicleIds.Select(id => ValueCodec.FindThing(Find.Maps[0], id) is Pawn v
+                ? $"{id}@{v.Position} drafted={v.Drafted} job={v.CurJobDef?.defName ?? "-"} inside={HarmonyLib.Traverse.Create(v).Property("AllPawnsAboard").GetValue<System.Collections.ICollection>()?.Count ?? -1}"
+                : $"{id}:gone")));
+        }
         if (playersQuestId >= 0)
         {
             Quest? pq = Find.QuestManager.QuestsListForReading.FirstOrDefault(q => q.id == playersQuestId);
@@ -3325,7 +3507,7 @@ public static class TestAutomation
             Note("summary: absence=" + (RWMLWC.Client.Maps.AbsenceModes.Component?.Digest() ?? "-") + " offline=[" + (RWMLWC.Client.Maps.PlayerPresence.Component?.Digest() ?? "-") + "]");
             Note("summary: squads=" + (RWMLWC.Client.Maps.Squads.Component?.Digest() ?? "-") + " rejected=" + RWMLWC.Client.Maps.SquadRules.Rejected
                 + " drafted=[" + string.Join(",", map.mapPawns.FreeColonistsSpawned.Where(p => p.Drafted).Select(p => p.thingIDNumber).OrderBy(i => i)) + "]");
-            Note($"summary: map{map.uniqueID} designations={map.designationManager.AllDesignations.Count} blueprints={map.listerThings.ThingsInGroup(ThingRequestGroup.Blueprint).Count} zones={map.zoneManager.AllZones.Count}; commands sent={LockstepClient.CommandsSent} executed={CommandBus.Executed} failed={CommandBus.Failed}");
+            Note($"summary: map{map.uniqueID} designations={map.designationManager.AllDesignations.Count} blueprints={map.listerThings.ThingsInGroup(ThingRequestGroup.Blueprint).Count} zones={map.zoneManager.AllZones.Count}; commands sent={LockstepClient.CommandsSent} executed={CommandBus.Executed} failed={CommandBus.Failed} byKind=[{string.Join(",", LockstepClient.SentByKind.OrderBy(kv => kv.Key).Select(kv => kv.Key + ":" + kv.Value))}]");
         }
     }
 

@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using RimWorld;
+using RWMLWC.Shared.Protocol;
+using Verse;
+
+namespace RWMLWC.Client.Input;
+
+/// <summary>
+/// Vehicle Framework (SmashPhil): приказ машине «ехать сюда» VF ведёт интерактивно — правый щелчок открывает
+/// расстановку с поворотом (VehicleOrientationController), а итог при отпускании кнопки — вызов
+/// FloatMenuOptionProvider_OrderVehicle.PawnGotoAction(клетка щелчка, машина, клетка, поворот Rot8). Своей поддержки
+/// сети у VF нет. Как и с группой пешек: расстановка остаётся в интерфейсе автора (MapClickCommands не отправляет
+/// такой щелчок командой — иначе расстановка открылась бы у всех и закончилась у каждого в свой кадр), а итог
+/// перехватывается и уходит командой PawnGoto с поворотом в хвосте.
+/// </summary>
+[StaticConstructorOnStartup]
+internal static class VehicleFrameworkCompat
+{
+    private static Type? vehicleType;
+    private static Type? rot8Type;
+    private static PropertyInfo? rotAsInt;
+    private static MethodInfo? gotoAction;
+
+    public static bool Loaded => gotoAction != null;
+
+    static VehicleFrameworkCompat()
+    {
+        try
+        {
+            vehicleType = AccessTools.TypeByName("Vehicles.VehiclePawn");
+            Type? provider = AccessTools.TypeByName("Vehicles.FloatMenuOptionProvider_OrderVehicle");
+            rot8Type = AccessTools.TypeByName("SmashTools.Rot8");
+            if (vehicleType == null || provider == null || rot8Type == null)
+            {
+                return;
+            }
+            rotAsInt = AccessTools.Property(rot8Type, "AsInt");
+            MethodInfo? m = AccessTools.Method(provider, "PawnGotoAction", new[] { typeof(IntVec3), vehicleType, typeof(IntVec3), rot8Type });
+            if (m == null || rotAsInt == null || rotAsInt.GetSetMethod(true) == null)
+            {
+                Log.Warning("[RWMLWC] Vehicle Framework: не найден PawnGotoAction/Rot8.AsInt — приказы машинам не синхронизированы");
+                return;
+            }
+            RwmlwcMod.HarmonyInstance.Patch(m, prefix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(Prefix)));
+            gotoAction = m;
+            Log.Message("[RWMLWC] Vehicle Framework: приказы машинам «ехать сюда» — командой");
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] Vehicle Framework: патч не поставлен: " + ex.Message);
+        }
+    }
+
+    public static bool IsVehicle(Pawn? p) => p != null && vehicleType != null && vehicleType.IsInstanceOfType(p);
+
+    /// <summary>Правый щелчок, который у VF открывает расстановку машин: выбран приказ «ехать» и среди выделенных есть машина.</summary>
+    public static bool IsInteractiveGoto(List<FloatMenuOption>? options, FloatMenuContext? context)
+    {
+        if (!Loaded || options == null || context == null || !context.ValidSelectedPawns.Any(IsVehicle))
+        {
+            return false;
+        }
+        FloatMenuOption? auto = FloatMenuMakerMap.GetAutoTakeOption(options);
+        return auto != null && auto.isGoto;
+    }
+
+    private static bool Prefix(object[] __args)
+    {
+        IntVec3 clickCell = (IntVec3)__args[0];
+        Pawn vehicle = (Pawn)__args[1];
+        IntVec3 gotoLoc = (IntVec3)__args[2];
+        object rot = __args[3];
+        if (!CommandBus.CaptureActive || vehicle == null || !vehicle.Spawned)
+        {
+            return true;
+        }
+        Map map = vehicle.Map;
+        PacketWriter w = CommandBus.Begin(map);
+        w.WriteInt32(vehicle.thingIDNumber);
+        ValueCodec.WriteCell(w, clickCell);
+        ValueCodec.WriteCell(w, gotoLoc);
+        w.WriteInt32((int)rotAsInt!.GetValue(rot)); // хвост: поворот машины (у пешек его нет)
+        CommandBus.Send(map, CommandKinds.PawnGoto, PermissionLevel.Full, w);
+        return false;
+    }
+
+    /// <summary>Исполнение PawnGoto с поворотом (у всех, в общем порядке).</summary>
+    public static void ExecuteGoto(IntVec3 clickCell, Pawn vehicle, IntVec3 gotoLoc, int rot)
+    {
+        if (gotoAction == null || !IsVehicle(vehicle))
+        {
+            return;
+        }
+        object r = Activator.CreateInstance(rot8Type!);
+        rotAsInt!.SetValue(r, rot);
+        gotoAction.Invoke(null, new object[] { clickCell, vehicle, gotoLoc, r });
+    }
+}

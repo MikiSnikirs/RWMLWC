@@ -23,6 +23,10 @@ PROVIDED = {"rwmt.multiplayer"}
 CORE = ["brrainz.harmony", "ludeon.rimworld", "ludeon.rimworld.royalty", "ludeon.rimworld.ideology",
         "ludeon.rimworld.biotech", "ludeon.rimworld.anomaly", "ludeon.rimworld.odyssey"]
 OURS = "mikisnikirs.rwmlwc"
+# Порядок, который авторы указали только в описании мода, а не в About.xml: (раньше, позже).
+# Apparello — «If you're using CE, please make sure Apparello is anywhere below/after CE» (иначе у
+# Apparello_Tribalshield пустой класс вещи и игра падает при создании мира — сборка обеих коллекций, 29.11).
+KNOWN_ORDER = [("ceteam.combatextended", "shinzy.apparello")]
 
 
 def ids(node, path):
@@ -133,6 +137,8 @@ def main():
             edge(a, pid)
         for b in m["before"]:
             edge(pid, b)
+    for a, b in KNOWN_ORDER:
+        edge(a, b)
     order = []
     ready = sorted(p for p in active if indeg[p] == 0)
     while ready:
