@@ -248,6 +248,20 @@ public static class TestAutomation
                 case "perprocess":
                     cfg.perProcess = value == "1";
                     break;
+                case "modsiteskind":
+                    // modsites: settlements — только поселения фракций модов, по одному на фракцию (T-054).
+                    modSitesSettlementsOnly = value == "settlements";
+                    break;
+                case "modsitesfrom":
+                    // modsites settlements: начинать с фракции, чей defName не меньше этого (одна карта на прогон).
+                    modSitesFrom = value;
+                    break;
+                case "modsitesmax":
+                    if (int.TryParse(value, out int maxSites) && maxSites >= 1 && maxSites <= 20)
+                    {
+                        modSitesMax = maxSites;
+                    }
+                    break;
                 case "traceframes":
                     if (int.TryParse(value, out int frames) && frames >= 1 && frames <= 64)
                     {
@@ -2396,6 +2410,53 @@ public static class TestAutomation
     // --- сценарий modsites (T-084): карты мест и поселений модов генерируются у всех клиентов в тике ---
 
     private static int modSitesStart = -1;
+    private static bool modSitesSettlementsOnly;
+    private static readonly HashSet<int> modSitesFactions = new HashSet<int>();
+    private static bool modSitesDoneNoted;
+    private static int modSitesMax = 6;
+
+    /// <summary>Следующая по defName фракция мода, которой ещё нет в мире: фракция и поселение около колонии.</summary>
+    private static Settlement? ModSitesMakeSettlement()
+    {
+        FactionDef? def = DefDatabase<FactionDef>.AllDefsListForReading
+            .Where(f => f.modContentPack != null && !f.modContentPack.IsOfficialMod && !f.isPlayer && !f.hidden
+                && f.humanlikeFaction && f.settlementGenerationWeight > 0f && f.pawnGroupMakers != null
+                && Find.FactionManager.FirstFactionOfDef(f) == null && !modSitesTried.Contains(f.defName)
+                && string.CompareOrdinal(f.defName, modSitesFrom) >= 0)
+            .OrderBy(f => f.defName).FirstOrDefault();
+        if (def == null)
+        {
+            return null;
+        }
+        modSitesTried.Add(def.defName);
+        try
+        {
+            Faction faction = FactionGenerator.NewGeneratedFaction(new FactionGeneratorParms(def));
+            Find.FactionManager.Add(faction);
+            Map home = Find.Maps.First(m => m.IsPlayerHome);
+            PlanetTile tile = TileFinder.RandomSettlementTileFor(faction, false, t => Find.WorldGrid.ApproxDistanceInTiles(t, home.Tile) < 12f);
+            if (!tile.Valid)
+            {
+                Note($"modsites: no tile for {def.defName}");
+                return null;
+            }
+            Settlement s = (Settlement)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.Settlement);
+            s.SetFaction(faction);
+            s.Tile = tile;
+            s.Name = SettlementNameGenerator.GenerateSettlementName(s);
+            Find.WorldObjects.Add(s);
+            Note($"modsites: made faction {def.defName} ({def.modContentPack.Name}) and settlement #{s.ID} at tile {tile}");
+            return s;
+        }
+        catch (Exception ex)
+        {
+            Note($"modsites: make {def.defName} FAILED: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static readonly HashSet<string> modSitesTried = new HashSet<string>();
+    private static string modSitesFrom = "";
 
     private static void ModSitesTick()
     {
@@ -2411,15 +2472,39 @@ public static class TestAutomation
                 || !o.HasMap && o is RimWorld.Planet.Settlement st && st.Faction != null && !st.Faction.IsPlayer
                     && st.Faction.def.modContentPack != null && !st.Faction.def.modContentPack.IsOfficialMod)
             .OrderBy(o => o is RimWorld.Planet.Settlement ? 1 : 0).ThenBy(o => o.ID).ToList();
-        if (step >= 6 || candidates.Count == 0)
+        if (modSitesSettlementsOnly)
         {
-            if (step == 6)
+            // По одному поселению на фракцию мода (с наименьшим номером), фракции — по loadID.
+            // Фракции, у которых карта уже сделана, пропускаются; номер шага — всегда первый из оставшихся.
+            candidates = candidates.OfType<RimWorld.Planet.Settlement>().Where(s => !modSitesFactions.Contains(s.Faction.loadID))
+                .GroupBy(s => s.Faction.loadID).OrderBy(g => g.Key)
+                .Select(g => (MapParent)g.OrderBy(s => s.ID).First()).ToList();
+            step = modSitesFactions.Count;
+            if (step < modSitesMax && candidates.Count == 0)
             {
+                // В мире сейва фракций модов нет (мир создан без модов): создать фракцию мода и её поселение в тике.
+                Settlement? made = ModSitesMakeSettlement();
+                if (made != null)
+                {
+                    candidates.Add(made);
+                }
+            }
+            if (step < modSitesMax && candidates.Count > 0)
+            {
+                modSitesFactions.Add(candidates[0].Faction.loadID);
+                candidates = candidates.Take(1).ToList();
+            }
+        }
+        if (step >= modSitesMax || candidates.Count == 0)
+        {
+            if (!modSitesDoneNoted)
+            {
+                modSitesDoneNoted = true;
                 Note($"modsites: done, maps now {Find.Maps.Count}");
             }
             return;
         }
-        MapParent parent = candidates[Math.Min(step, candidates.Count - 1)];
+        MapParent parent = modSitesSettlementsOnly ? candidates[0] : candidates[Math.Min(step, candidates.Count - 1)];
         string what = $"{parent.def.defName} #{parent.ID} ({(parent.Faction?.def.modContentPack?.Name ?? parent.def.modContentPack?.Name ?? "?")}) tile {parent.Tile}";
         try
         {
