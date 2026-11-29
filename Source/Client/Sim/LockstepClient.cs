@@ -556,6 +556,10 @@ public static class LockstepClient
     /// <summary>Сколько раз этот клиент запускал общую перезагрузку из-за расхождения.</summary>
     public static int ResyncsStarted { get; private set; }
 
+    /// <summary>Тик и реальное время (Time.realtimeSinceStartup) последнего расхождения; -1 — не было. Для панели RWMLWC.</summary>
+    public static int LastDesyncTick { get; private set; } = -1;
+    public static float LastDesyncAt { get; private set; } = -1f;
+
     private static void OnNotice(NoticeMessage notice)
     {
         TestAutomation.Note($"lockstep: notice {(ushort)notice.Code}: {notice.Text}");
@@ -574,6 +578,8 @@ public static class LockstepClient
         }
         resyncClock.Restart();
         ResyncsStarted++;
+        LastDesyncTick = Find.TickManager?.TicksGame ?? 0;
+        LastDesyncAt = UnityEngine.Time.realtimeSinceStartup;
         TestAutomation.Note("lockstep: desync reported, the server orders a common snapshot");
         // Отчёт с разбором хеша до перезагрузки: по отчётам двух игроков видно, какая часть разошлась.
         RWMLWC.Client.SessionView.BugReport.OnDesync(Find.TickManager?.TicksGame ?? 0);
