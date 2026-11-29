@@ -138,6 +138,7 @@ internal static class Patch_Rand_Value
 {
     private static void Prefix()
     {
+        RandRing.Record();
         if (RandTracer.Active)
         {
             RandTracer.Record();
@@ -150,6 +151,7 @@ internal static class Patch_Rand_Int
 {
     private static void Prefix()
     {
+        RandRing.Record();
         if (RandTracer.Active)
         {
             RandTracer.Record();

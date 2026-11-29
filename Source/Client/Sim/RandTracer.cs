@@ -81,6 +81,7 @@ public static class RandTracer
     public static void BeginTick()
     {
         suppress = 0;
+        RandRing.OnTick(Find.TickManager.TicksGame + 1);
         if (!active)
         {
             return;

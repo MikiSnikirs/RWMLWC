@@ -84,6 +84,12 @@ public static class BugReport
                 }
             }
             AddText(zip, "state.txt", StateDigest());
+            // T-087: вызовы Rand последних ~400 тиков перед расхождением (сравнение — tools/compare_randring.py).
+            if (Current.Game != null && RWMLWC.Client.Sim.RandRing.Count > 0)
+            {
+                int since = (LockstepClient.LastDesyncTick >= 0 ? LockstepClient.LastDesyncTick : Find.TickManager.TicksGame) - 400;
+                AddText(zip, "randring.txt", RWMLWC.Client.Sim.RandRing.DumpText(since));
+            }
             if (withThingDumps && Current.Game != null)
             {
                 foreach (Map map in Find.Maps)
