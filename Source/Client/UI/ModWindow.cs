@@ -31,7 +31,9 @@ public static class ModStyle
                 {
                     if (System.IO.File.Exists(PathOnDisk))
                     {
-                        _opacity = (float)RWMLWC.Server.SettingsFile.LoadOrCreate(PathOnDisk, "").GetDouble("ui_opacity", DefaultOpacity, 0.2, 1.0);
+                        RWMLWC.Server.SettingsFile f = RWMLWC.Server.SettingsFile.LoadOrCreate(PathOnDisk, "");
+                        _opacity = (float)f.GetDouble("ui_opacity", DefaultOpacity, 0.2, 1.0);
+                        _blur = f.GetInt("ui_blur", 0, 0, 1) == 1;
                     }
                 }
                 catch (Exception)
@@ -43,12 +45,87 @@ public static class ModStyle
         set => _opacity = Mathf.Clamp(value, 0.2f, 1f);
     }
 
-    public static void DrawBackground(Rect rect, float? opacity = null)
+    /// <summary>Размытие под фоном (карта без интерфейса из камеры-двойника, см. <see cref="BlurBackdrop"/>).</summary>
+    public static bool Blur
     {
-        Widgets.DrawBoxSolid(rect, new Color(0.07f, 0.08f, 0.09f, opacity ?? Opacity));
+        get { _ = Opacity; return _blur; }
+        set => _blur = value;
+    }
+
+    private static bool _blur = false; // прототип: под окнами блочно (Waylith растягивает текстуру без сглаживания) — по умолчанию выключено
+
+    /// <param name="screenRect">Где фон на экране (для окна — windowRect); null — сам rect уже экранный.</param>
+    public static void DrawBackground(Rect rect, float? opacity = null, Rect? screenRect = null)
+    {
+        float a = opacity ?? Opacity;
+        if (Blur && BlurBackdrop.TryGet(out Texture tex))
+        {
+            Rect s = screenRect ?? rect;
+            // В текстуре камеры ось Y снизу вверх; координаты интерфейса — сверху вниз.
+            Rect uv = new Rect(s.x / UI.screenWidth, 1f - s.yMax / UI.screenHeight, s.width / UI.screenWidth, s.height / UI.screenHeight);
+            GUI.DrawTextureWithTexCoords(rect, tex, uv);
+            a = Mathf.Min(a, 0.55f); // под размытой картой — светлее, иначе размытие не видно
+        }
+        Widgets.DrawBoxSolid(rect, new Color(0.07f, 0.08f, 0.09f, a));
         GUI.color = new Color(1f, 1f, 1f, 0.18f);
         Widgets.DrawBox(rect);
         GUI.color = Color.white;
+    }
+}
+
+/// <summary>
+/// Размытый фон: камера-двойник основной камеры рисует карту — без интерфейса — в текстуру в 1/8 размера
+/// экрана; растянутая обратно с билинейной фильтрацией, она даёт мягкое размытие. Захват экрана не годится: в
+/// Waylith он копирует готовый кадр вместе с интерфейсом (под окном было бы размытое само окно). Камера включена,
+/// только пока фон кто-то рисует (последние 3 кадра).
+/// </summary>
+public static class BlurBackdrop
+{
+    private static Camera? cam;
+    private static RenderTexture? rt;
+    private static int lastUsed = -100;
+    private static int renderedFrame = -1;
+
+    public static bool TryGet(out Texture tex)
+    {
+        tex = null!;
+        Camera? main = Find.Camera;
+        if (main == null || Find.CurrentMap == null || RimWorld.Planet.WorldRendererUtility.WorldSelected)
+        {
+            return false;
+        }
+        lastUsed = Time.frameCount;
+        int w = Mathf.Max(48, Screen.width / 8), h = Mathf.Max(27, Screen.height / 8);
+        if (rt == null || rt.width != w || rt.height != h)
+        {
+            rt?.Release();
+            rt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
+        }
+        if (cam == null)
+        {
+            GameObject go = new GameObject("RWMLWC_BlurCamera");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            cam = go.AddComponent<Camera>();
+        }
+        if (renderedFrame != Time.frameCount)
+        {
+            renderedFrame = Time.frameCount;
+            cam.CopyFrom(main);
+            cam.targetTexture = rt;
+            cam.enabled = false; // автоматически Waylith камеры в текстуру не рисует — рисуем сами, раз в кадр
+            cam.Render();
+        }
+        tex = rt;
+        return true;
+    }
+
+    /// <summary>Каждый кадр: выключить камеру, если фон давно не рисовали.</summary>
+    public static void Frame()
+    {
+        if (cam != null && cam.enabled && Time.frameCount - lastUsed > 3)
+        {
+            cam.enabled = false;
+        }
     }
 }
 
@@ -59,8 +136,11 @@ public sealed class ModWindowDrawing : IWindowDrawing
     private readonly DefaultWindowDrawing _default = new DefaultWindowDrawing();
 
     public GUIStyle EmptyStyle => _default.EmptyStyle;
-    public void DoWindowBackground(Rect rect) =>
-        ModStyle.DrawBackground(rect, (Find.WindowStack?.currentlyDrawnWindow as ModWindow)?.BackgroundOpacity);
+    public void DoWindowBackground(Rect rect)
+    {
+        Window? w = Find.WindowStack?.currentlyDrawnWindow;
+        ModStyle.DrawBackground(rect, (w as ModWindow)?.BackgroundOpacity, w?.windowRect);
+    }
     public bool DoCloseButton(Rect rect, string text) => _default.DoCloseButton(rect, text);
     public bool DoClostButtonSmall(Rect rect) => _default.DoClostButtonSmall(rect);
     public void BeginGroup(Rect rect) => _default.BeginGroup(rect);
