@@ -687,6 +687,18 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "genes")
+        {
+            sessionSteps.Enqueue((startTick + 400, "genes: start xenogerm", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, genesAsmId) is Building_GeneAssembler asm)) { Note("genes: no assembler"); return; }
+                List<Genepack> packs = asm.GetGenepacks(includePowered: true, includeUnpowered: true);
+                int before = LockstepClient.CommandsSent;
+                asm.Start(packs, 0, "Тестовый ксенотип", DefDatabase<XenotypeIconDef>.AllDefsListForReading.FirstOrDefault()!); // как кнопка окна «Создать ксенозародыш»
+                Note($"genes: start with {packs.Count} packs, sent={LockstepClient.CommandsSent - before}, local working={asm.Working}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "growth")
         {
             sessionSteps.Enqueue((startTick + 300, "growth: open + choose", () =>
@@ -1111,6 +1123,24 @@ public static class TestAutomation
                 case "areas":
                 case "surgery":
                     break;
+                case "genes":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef? asmDef = DefDatabase<ThingDef>.GetNamedSilentFail("GeneAssembler");
+                        ThingDef? bankDef = DefDatabase<ThingDef>.GetNamedSilentFail("GeneBank");
+                        if (asmDef == null || bankDef == null) { Note("genes: no Biotech"); break; }
+                        IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(0, 0, -8), m0, 10f, x => GenConstruct.CanPlaceBlueprintAt(asmDef, x, Rot4.North, m0).Accepted);
+                        Thing asm = GenSpawn.Spawn(ThingMaker.MakeThing(asmDef), c, m0);
+                        asm.SetFaction(Faction.OfPlayer);
+                        Thing bank = GenSpawn.Spawn(ThingMaker.MakeThing(bankDef), c + new IntVec3(4, 0, 0), m0);
+                        bank.SetFaction(Faction.OfPlayer);
+                        Genepack pack = (Genepack)ThingMaker.MakeThing(ThingDefOf.Genepack);
+                        pack.Initialize(new List<GeneDef> { DefDatabase<GeneDef>.AllDefsListForReading.Where(g => g.biostatArc == 0 && g.biostatCpx > 0).OrderBy(g => g.defName).First() });
+                        bank.TryGetComp<CompGenepackContainer>()?.innerContainer.TryAdd(pack);
+                        genesAsmId = asm.thingIDNumber;
+                        Note($"genes: assembler {asm.thingIDNumber} at {c}, bank {bank.thingIDNumber}, pack {pack.thingIDNumber} ({pack.GeneSet.GenesListForReading.FirstOrDefault()?.defName})");
+                        break;
+                    }
                 case "growth":
                     {
                         // Ребёнок 10 лет и письмо «момент роста» — у всех в тике (как день рождения в игре).
@@ -2081,6 +2111,7 @@ public static class TestAutomation
     private static bool ritualPickArmed;
     private static int turretId = -1;
     private static int growthChildId = -1;
+    private static int genesAsmId = -1;
     private static int turretPreyId = -1;
     private static int ritualStart = -1;
 
@@ -3845,6 +3876,10 @@ public static class TestAutomation
         {
             Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
                 .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
+        }
+        if (genesAsmId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], genesAsmId) is Building_GeneAssembler gasm)
+        {
+            Note($"summary: gene assembler working={gasm.Working} name='{gasm.xenotypeName}'");
         }
         if (growthChildId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], growthChildId) is Pawn gch)
         {

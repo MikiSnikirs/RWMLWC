@@ -1117,6 +1117,11 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == GeneAssemblerSync.OpStart)
+        {
+            GeneAssemblerSync.Execute(ref r);
+            return;
+        }
         if (op == GrowthMomentSync.OpChoose)
         {
             GrowthMomentSync.Execute(ref r);
