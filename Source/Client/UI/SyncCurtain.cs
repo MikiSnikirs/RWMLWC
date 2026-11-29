@@ -18,8 +18,15 @@ namespace RWMLWC.Client.SessionView;
 public static class SyncCurtain
 {
     private static Texture2D? frozenFrame;
+    private static Texture2D? grayFrame;
     private static string text = "";
     private static bool active;
+
+    // Обесцвечивание: пока идёт синхронизация, кадр медленно теряет цвет; после — цвет так же плавно возвращается.
+    private const float FadeInSeconds = 2.5f, FadeOutSeconds = 1.5f;
+    private static float shownAt = -1f;
+    private static float fadeOutStart = -1f;
+    private static float fadeOutFrom;
 
     // Что вернуть после загрузки.
     private static int mapId = -1;
@@ -73,6 +80,9 @@ public static class SyncCurtain
         try
         {
             frozenFrame = ScreenCapture.CaptureScreenshotAsTexture();
+            DestroyGray();
+            fadeOutStart = -1f;
+            shownAt = Time.realtimeSinceStartup;
             active = true;
             shotTaken = false;
             TestAutomation.Note($"curtain: shown ({text}), map {mapId}, world view {worldView}");
@@ -103,6 +113,16 @@ public static class SyncCurtain
     /// <summary>Первый кадр после загрузки снимка: вернуть карту, камеру и вид; убрать занавес.</summary>
     public static void AfterReload()
     {
+        if (active && grayFrame != null)
+        {
+            // Возврат цвета: чёрно-белый кадр поверх живой игры (под интерфейсом) плавно гаснет.
+            fadeOutFrom = GrayAmount();
+            fadeOutStart = Time.realtimeSinceStartup;
+        }
+        else
+        {
+            DestroyGray();
+        }
         active = false;
         if (frozenFrame != null)
         {
@@ -134,6 +154,64 @@ public static class SyncCurtain
         }
     }
 
+    /// <summary>Доля чёрно-белого во время синхронизации: плавно от 0 до 1 за FadeInSeconds.</summary>
+    private static float GrayAmount()
+    {
+        float k = Mathf.Clamp01((Time.realtimeSinceStartup - shownAt) / FadeInSeconds);
+        return k * k * (3f - 2f * k);
+    }
+
+    /// <summary>Чёрно-белая копия кадра (яркость по весам BT.601). null — кадр нечитаем.</summary>
+    private static Texture2D? MakeGray(Texture2D src)
+    {
+        try
+        {
+            Color32[] px = src.GetPixels32();
+            for (int i = 0; i < px.Length; i++)
+            {
+                byte l = (byte)((px[i].r * 299 + px[i].g * 587 + px[i].b * 114) / 1000);
+                px[i] = new Color32(l, l, l, 255);
+            }
+            Texture2D gray = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+            gray.SetPixels32(px);
+            gray.Apply(false, true);
+            return gray;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] чёрно-белый кадр синхронизации не сделан: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static void DestroyGray()
+    {
+        if (grayFrame != null)
+        {
+            UnityEngine.Object.Destroy(grayFrame);
+            grayFrame = null;
+        }
+        fadeOutStart = -1f;
+    }
+
+    /// <summary>Возврат цвета после синхронизации (вызывается до интерфейса, чтобы окна и кнопки были поверх).</summary>
+    internal static void DrawFadeOut()
+    {
+        if (fadeOutStart < 0f || grayFrame == null || active)
+        {
+            return;
+        }
+        float a = fadeOutFrom * (1f - (Time.realtimeSinceStartup - fadeOutStart) / FadeOutSeconds);
+        if (a <= 0f)
+        {
+            DestroyGray();
+            return;
+        }
+        GUI.color = new Color(1f, 1f, 1f, a);
+        GUI.DrawTexture(new Rect(0f, 0f, UI.screenWidth, UI.screenHeight), grayFrame, ScaleMode.StretchToFill);
+        GUI.color = Color.white;
+    }
+
     /// <summary>Рисует застывший кадр и надпись вместо экрана загрузки. true — нарисовано.</summary>
     internal static bool Draw()
     {
@@ -145,12 +223,20 @@ public static class SyncCurtain
         if (frozenFrame != null)
         {
             GUI.DrawTexture(screen, frozenFrame, ScaleMode.StretchToFill);
+            grayFrame ??= MakeGray(frozenFrame);
+            if (grayFrame != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, GrayAmount());
+                GUI.DrawTexture(screen, grayFrame, ScaleMode.StretchToFill);
+                GUI.color = Color.white;
+            }
         }
         else
         {
             Widgets.DrawBoxSolid(screen, new Color(0f, 0f, 0f, 1f));
         }
-        Rect box = new Rect((UI.screenWidth - 460f) / 2f, 40f, 460f, 64f);
+        // Надпись — в центре экрана.
+        Rect box = new Rect((UI.screenWidth - 460f) / 2f, (UI.screenHeight - 64f) / 2f, 460f, 64f);
         Widgets.DrawBoxSolid(box, new Color(0f, 0f, 0f, 0.75f));
         Text.Font = GameFont.Medium;
         Text.Anchor = TextAnchor.MiddleCenter;
@@ -164,6 +250,13 @@ public static class SyncCurtain
         }
         return true;
     }
+}
+
+/// <summary>После синхронизации: чёрно-белый кадр гаснет поверх игры, под интерфейсом (префикс — рисуется первым).</summary>
+[HarmonyPatch(typeof(UIRoot_Play), nameof(UIRoot_Play.UIRootOnGUI))]
+internal static class Patch_UIRootPlay_CurtainFadeOut
+{
+    private static void Prefix() => SyncCurtain.DrawFadeOut();
 }
 
 /// <summary>Во время загрузки снимка — застывший кадр вместо экрана загрузки (для тех, кто её не вызывал).</summary>
