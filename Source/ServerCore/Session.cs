@@ -812,8 +812,7 @@ public sealed class Session
             Buffer.BlockCopy(part!, 0, data, offset, part!.Length);
             offset += part.Length;
         }
-        // Мир сессии, а не тот, с которым игрок вошёл (после общего снимка у него уже мир сессии, а SaveWorldId — старый).
-        ulong world = WorldId != 0 ? WorldId : player.SaveWorldId;
+        ulong world = player.SaveWorldId != 0 ? player.SaveWorldId : WorldId;
         if (world == 0)
         {
             _log($"игрок {player.Id}: снимок мира без идентификатора мира — не сохранён");
