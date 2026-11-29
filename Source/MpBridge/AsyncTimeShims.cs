@@ -151,10 +151,15 @@ namespace Multiplayer.Client
             Harmony h = new Harmony("MikiSnikirs.RWMLWC.MpShims");
             h.Patch(AccessTools.Method(typeof(TickManager), nameof(TickManager.DoSingleTick)),
                 prefix: new HarmonyMethod(typeof(AsyncTimeShimPatches), nameof(BeforeTick)) { priority = Priority.First });
-            h.Patch(AccessTools.Method(typeof(Map), nameof(Map.MapPreTick)),
-                prefix: new HarmonyMethod(typeof(AsyncTimeShimPatches), nameof(MapTickBegin)) { priority = Priority.First });
-            h.Patch(AccessTools.Method(typeof(Map), nameof(Map.MapPostTick)),
-                finalizer: new HarmonyMethod(typeof(AsyncTimeShimPatches), nameof(MapTickEnd)));
+            // Игра зовёт MapPreTick у всех карт, затем общий тик вещей, затем MapPostTick у всех карт, поэтому карта
+            // ставится и снимается вокруг каждого из двух вызовов отдельно (иначе во время тика вещей и в MapPostTick
+            // первых карт tickingMap указывал бы на последнюю карту или был бы null).
+            foreach (string name in new[] { nameof(Map.MapPreTick), nameof(Map.MapPostTick) })
+            {
+                h.Patch(AccessTools.Method(typeof(Map), name),
+                    prefix: new HarmonyMethod(typeof(AsyncTimeShimPatches), nameof(MapTickBegin)) { priority = Priority.First },
+                    finalizer: new HarmonyMethod(typeof(AsyncTimeShimPatches), nameof(MapTickEnd)));
+            }
             OnlyConstructorsPlaceNoCostFrames.Install(h);
         }
 

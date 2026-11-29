@@ -19,6 +19,7 @@ public static class SyncCurtain
 {
     private static Texture2D? frozenFrame;
     private static Texture2D? grayFrame;
+    private static bool grayTried;
     private static string text = "";
     private static bool active;
 
@@ -191,6 +192,7 @@ public static class SyncCurtain
             UnityEngine.Object.Destroy(grayFrame);
             grayFrame = null;
         }
+        grayTried = false;
         fadeOutStart = -1f;
     }
 
@@ -223,7 +225,11 @@ public static class SyncCurtain
         if (frozenFrame != null)
         {
             GUI.DrawTexture(screen, frozenFrame, ScaleMode.StretchToFill);
-            grayFrame ??= MakeGray(frozenFrame);
+            if (grayFrame == null && !grayTried)
+            {
+                grayTried = true; // не повторять полноэкранное чтение пикселей на каждом событии, если оно не удалось
+                grayFrame = MakeGray(frozenFrame);
+            }
             if (grayFrame != null)
             {
                 GUI.color = new Color(1f, 1f, 1f, GrayAmount());

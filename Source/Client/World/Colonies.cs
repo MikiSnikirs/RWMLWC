@@ -186,7 +186,7 @@ public sealed class ColoniesComponent : GameComponent
 
 public static class Colonies
 {
-    public static ColoniesComponent? Component => Current.Game?.GetComponent<ColoniesComponent>();
+    public static ColoniesComponent? Component => RWMLWC.Client.Sim.GameComp<ColoniesComponent>.Get();
 
     /// <summary>Кто действует: автор исполняемой команды, иначе этот игрок (интерфейс).</summary>
     public static int Actor => CommandBus.Executing ? CommandBus.CurrentPlayerId : LockstepClient.PlayerId;

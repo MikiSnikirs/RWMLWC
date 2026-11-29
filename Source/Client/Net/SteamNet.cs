@@ -146,6 +146,7 @@ public static class SteamNet
         ApplyConnectionConfig(handle);
         var c = new SteamConnection(handle, remote);
         Connections[handle.m_HSteamNetConnection] = c;
+        WakePoll(); // поток опроса мог уснуть на 100 мс без соединений
         return c;
     }
 
@@ -244,7 +245,8 @@ public static class SteamNet
                 Verse.Log.Warning("[RWMLWC] Steam poll: " + ex.Message);
             }
             // Нет работы — ждём не дольше 1 мс или до новой отправки.
-            if (total == 0) Wake.WaitOne(1);
+            // Без соединений — реже (поток живёт до конца игры).
+            if (total == 0) Wake.WaitOne(Connections.IsEmpty ? 100 : 1);
         }
     }
 }

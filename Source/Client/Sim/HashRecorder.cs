@@ -181,7 +181,7 @@ public sealed class HashRecorder : GameComponent
 
     public string? FilePath => filePath;
 
-    public static HashRecorder? Instance => Current.Game?.GetComponent<HashRecorder>();
+    public static HashRecorder? Instance => RWMLWC.Client.Sim.GameComp<HashRecorder>.Get();
 
     /// <summary>
     /// Начать прогон: включить раздельную симуляцию, привести все состояния Rand к известным значениям

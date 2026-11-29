@@ -65,7 +65,7 @@ public static class QuestSync
     /// <summary>Блок номеров заданий: выше блоков карт (MapSimState: 20 карт × 100 млн).</summary>
     public const int Block = 2_100_000_000;
 
-    public static QuestSyncComponent? Component => Current.Game?.GetComponent<QuestSyncComponent>();
+    public static QuestSyncComponent? Component => GameComp<QuestSyncComponent>.Get();
 
     public static bool Active => PerMapSim.Split && LockstepClient.InSession;
 
@@ -135,6 +135,12 @@ public static class QuestSync
         if (settlementId >= 0 && Find.WorldObjects.AllWorldObjects.FirstOrDefault(o => o.ID == settlementId) is Settlement st)
         {
             creator = RWMLWC.Client.World.Colonies.Component?.OwnerOf(st) ?? 0;
+            // Владелец не в сети (запрос мог полежать в очереди) — результат от него не придёт никогда, и все
+            // следующие задания застрянут в очереди. Тогда создаёт докладчик мира.
+            if (creator != 0 && !RWMLWC.Client.Maps.PlayerPresence.IsOnline(creator))
+            {
+                creator = 0;
+            }
         }
         if (creator == 0)
         {
@@ -412,7 +418,7 @@ public static class QuestSync
 
     internal static bool IsHeldQuest(Quest q) => Component?.heldQuests.Contains(q.id) == true;
     internal static bool IsHeldObject(WorldObject o) => Component?.heldObjects.Contains(o.ID) == true;
-    internal static bool IsHeldPawn(Pawn p) => Component?.heldPawns.Contains(p.thingIDNumber) == true;
+    internal static bool IsHeldPawn(Pawn p) => Component is QuestSyncComponent c && c.heldPawns.Count > 0 && c.heldPawns.Contains(p.thingIDNumber);
     internal static bool IsHeldFaction(Faction f) => Component?.heldFactions.Contains(f.loadID) == true;
 }
 
@@ -487,7 +493,8 @@ internal static class Patch_WorldObject_DoTick_Held
 [HarmonyPatch(typeof(Thing), nameof(Thing.DoTick))]
 internal static class Patch_Thing_DoTick_HeldPawn
 {
-    private static bool Prefix(Thing __instance) => !(QuestSync.Active && __instance is Pawn p && QuestSync.IsHeldPawn(p));
+    // Сначала дешёвая проверка типа: префикс идёт на каждую тикающую вещь.
+    private static bool Prefix(Thing __instance) => !(__instance is Pawn p && QuestSync.Active && QuestSync.IsHeldPawn(p));
 }
 
 [HarmonyPatch(typeof(Faction), nameof(Faction.FactionTick))]

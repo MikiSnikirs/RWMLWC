@@ -33,7 +33,7 @@ public sealed class BlueprintApprovalComponent : GameComponent
     {
     }
 
-    public static BlueprintApprovalComponent? Component => Current.Game?.GetComponent<BlueprintApprovalComponent>();
+    public static BlueprintApprovalComponent? Component => RWMLWC.Client.Sim.GameComp<BlueprintApprovalComponent>.Get();
 
     public int Count => pending.Count;
 

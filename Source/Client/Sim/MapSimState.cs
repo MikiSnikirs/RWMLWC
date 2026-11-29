@@ -59,6 +59,12 @@ public sealed class MapSimState : MapComponent
         int slot = map.uniqueID + 1;
         if (slot < 1 || slot > MaxMapsWithOwnIds || nextThingId >= ThingIdBlock - 1)
         {
+            // Номер карты растёт без повторов (каждое место задания — новая карта). Без своего блока карта берёт номера
+            // из общего счётчика: пока карты считают все — это безопасно, в раздельном режиме (PerMapSim.Split) — нет.
+            if (PerMapSim.Split)
+            {
+                Log.WarningOnce($"[RWMLWC] карта {map.uniqueID} без своего блока номеров (их {MaxMapsWithOwnIds}): в раздельном режиме возможны расхождения номеров вещей", 0x52574D40 + map.uniqueID);
+            }
             return -1;
         }
         int id = slot * ThingIdBlock + nextThingId;

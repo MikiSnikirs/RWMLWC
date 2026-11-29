@@ -104,7 +104,15 @@ public class Dialog_SteamJoin : RWMLWC.Client.SessionView.ModWindow
         if (autoStart && hostSteamId != 0 && SteamNet.Available && LockstepClient.CurrentState == LockstepClient.State.Off)
         {
             _started = true;
-            SteamJoin.Start(hostSteamId);
+            // Как у кнопки: пароль прошлого сервера не уходит хосту-другу, «Переподключиться» ведёт к этому другу.
+            ulong host = hostSteamId;
+            void Go()
+            {
+                LockstepClient.ConnectPassword = "";
+                SteamJoin.Start(host);
+            }
+            Reconnect.Remember("другу (Steam)", Go);
+            Go();
         }
     }
 

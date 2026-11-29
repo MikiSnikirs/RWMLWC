@@ -74,17 +74,19 @@ internal static class RoomRecreationDeterminism
 [HarmonyPatch(typeof(RoomTempTracker), "RegenerateEqualizationData")]
 internal static class Patch_RoomTempTracker_Regenerate_Deterministic
 {
-    private static void Prefix()
+    private static void Prefix(out bool __state)
     {
-        if (LockstepClient.InSession)
+        __state = LockstepClient.InSession;
+        if (__state)
         {
             Rand.PushState(0x5EED123);
         }
     }
 
-    private static void Postfix()
+    // Finalizer, а не Postfix: при исключении стек состояний Rand не должен остаться несбалансированным.
+    private static void Finalizer(bool __state)
     {
-        if (LockstepClient.InSession)
+        if (__state)
         {
             Rand.PopState();
         }

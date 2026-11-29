@@ -44,7 +44,7 @@ public sealed class PlayerPresenceComponent : GameComponent
 
 public static class PlayerPresence
 {
-    public static PlayerPresenceComponent? Component => Current.Game?.GetComponent<PlayerPresenceComponent>();
+    public static PlayerPresenceComponent? Component => RWMLWC.Client.Sim.GameComp<PlayerPresenceComponent>.Get();
 
     public static bool IsOnline(int playerId) => Component?.IsOnline(playerId) ?? true;
 

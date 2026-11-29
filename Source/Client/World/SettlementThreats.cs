@@ -40,7 +40,10 @@ public sealed class SettlementThreatsComponent : GameComponent
     /// <summary>Дни поселения для множителя «дни»: возраст карты без времени отсутствия владельца.</summary>
     public int DaysOf(Map map)
     {
-        int ticks = Find.TickManager.TicksGame - map.generationTick - (absentTicks.TryGetValue(map.uniqueID, out int a) ? a : 0);
+        // Мировое время: в контексте карты TicksGame уже уменьшено на время её стазиса (StasisClock), а стазис входит и
+        // в absentTicks (карта замерзает, когда владельца нет) — иначе оно вычиталось бы дважды и рейды слабели.
+        int now = Find.TickManager.TicksGame + RWMLWC.Client.Sim.StasisClock.Offset;
+        int ticks = now - map.generationTick - (absentTicks.TryGetValue(map.uniqueID, out int a) ? a : 0);
         return Mathf.Max(0, ticks) / GenDate.TicksPerDay;
     }
 
@@ -129,7 +132,7 @@ public sealed class SettlementThreatsComponent : GameComponent
 
 public static class SettlementThreats
 {
-    public static SettlementThreatsComponent? Component => Current.Game?.GetComponent<SettlementThreatsComponent>();
+    public static SettlementThreatsComponent? Component => RWMLWC.Client.Sim.GameComp<SettlementThreatsComponent>.Get();
 
     public static bool Active => LockstepClient.InSession && PerMapSim.Enabled;
 

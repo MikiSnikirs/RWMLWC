@@ -238,6 +238,18 @@ internal static class MpSerialization
 
     // ---------- чтение ----------
 
+    /// <summary>Число элементов из данных команды: отрицательное или огромное (испорченная команда) — ошибка, а не нехватка памяти у всех.</summary>
+    private static int ReadCount(BinaryReader r)
+    {
+        int count = r.ReadInt32();
+        long left = r.BaseStream.CanSeek ? r.BaseStream.Length - r.BaseStream.Position : int.MaxValue;
+        if (count < 0 || count > 1_000_000 || count > left)
+        {
+            throw new InvalidDataException("Multiplayer API: число элементов " + count);
+        }
+        return count;
+    }
+
     public static object? Read(BinaryReader r, Map map)
     {
         byte tag = r.ReadByte();
@@ -351,7 +363,7 @@ internal static class MpSerialization
             case TArray:
             {
                 Type item = TypeByName(r.ReadString());
-                int count = r.ReadInt32();
+                int count = ReadCount(r);
                 Array array = Array.CreateInstance(item, count);
                 for (int i = 0; i < count; i++)
                 {
@@ -362,7 +374,7 @@ internal static class MpSerialization
             case TList:
             {
                 Type type = TypeByName(r.ReadString());
-                int count = r.ReadInt32();
+                int count = ReadCount(r);
                 IList list = (IList)Activator.CreateInstance(type)!;
                 for (int i = 0; i < count; i++)
                 {
@@ -521,8 +533,9 @@ internal sealed class ApiSyncReader : SyncWorker
         this.map = map;
     }
 
-    public override void Bind<T>(ref T obj, SyncType type) => obj = (T)MpSerialization.Read(r, map)!;
-    public override void Bind<T>(ref T obj) => obj = (T)MpSerialization.Read(r, map)!;
+    // null для типа-значения — default(T), а не NRE при распаковке.
+    public override void Bind<T>(ref T obj, SyncType type) => obj = MpSerialization.Read(r, map) is object o ? (T)o : default!;
+    public override void Bind<T>(ref T obj) => obj = MpSerialization.Read(r, map) is object o ? (T)o : default!;
 
     public override void BindType<T>(ref Type type)
     {

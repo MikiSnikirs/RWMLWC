@@ -33,7 +33,7 @@ public sealed class GuestsComponent : GameComponent
     {
     }
 
-    public static GuestsComponent? Component => Current.Game?.GetComponent<GuestsComponent>();
+    public static GuestsComponent? Component => RWMLWC.Client.Sim.GameComp<GuestsComponent>.Get();
 
     public override void ExposeData()
     {

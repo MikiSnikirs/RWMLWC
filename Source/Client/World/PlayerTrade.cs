@@ -70,7 +70,7 @@ public static class PlayerTrade
     public const byte OpDecline = 47;
     public const byte OpTestGive = 48; // только тестовые прогоны (ключ playertrade=1): положить гостю вещи в инвентарь
 
-    public static PlayerTradeComponent? Component => Current.Game?.GetComponent<PlayerTradeComponent>();
+    public static PlayerTradeComponent? Component => RWMLWC.Client.Sim.GameComp<PlayerTradeComponent>.Get();
 
     /// <summary>Игрок может принять сделку на этой карте: владелец или соавтор колонии.</summary>
     public static bool MayAccept(Map map, int player)
@@ -229,7 +229,14 @@ public static class PlayerTrade
             {
                 holder.Remove(t);
             }
-            GenPlace.TryPlaceThing(part, guest.Position, map, ThingPlaceMode.Near);
+            if (!GenPlace.TryPlaceThing(part, guest.Position, map, ThingPlaceMode.Near))
+            {
+                // Места рядом нет: вещь не должна пропасть (её уже нет в инвентаре) — обратно гостю.
+                if (part.holdingOwner == null && !part.Spawned)
+                {
+                    guest.inventory.innerContainer.TryAdd(part);
+                }
+            }
         }
         foreach ((Thing t, int n) in want)
         {

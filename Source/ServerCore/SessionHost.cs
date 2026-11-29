@@ -44,11 +44,26 @@ public sealed class SessionHost
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                while (_incoming.TryDequeue(out IConnection? c)) _session.Accept(c);
-                while (_actions.TryDequeue(out Action<Session>? a)) a(_session);
-                _session.Pump();
+                // Исключение в одном проходе (испорченное сообщение, ошибка в обработчике) не должно ронять весь сервер.
+                try
+                {
+                    while (_incoming.TryDequeue(out IConnection? c)) _session.Accept(c);
+                    while (_actions.TryDequeue(out Action<Session>? a)) a(_session);
+                    _session.Pump();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log?.Invoke("ошибка в цикле сессии (сервер продолжает): " + ex);
+                }
                 TimeSpan now = clock.Elapsed;
-                _session.Advance(now - last);
+                try
+                {
+                    _session.Advance(now - last);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log?.Invoke("ошибка в цикле сессии (сервер продолжает): " + ex);
+                }
                 last = now;
             }
         }

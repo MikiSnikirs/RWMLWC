@@ -439,6 +439,8 @@ public sealed class Session
             (reason, reject) = (RejectReason.ModMismatch, "чужой мод: " + hello.ModId);
         else if (!string.IsNullOrEmpty(_options.Password) && !PasswordMatches(hello.Password, _options.Password))
             (reason, reject) = (RejectReason.WrongPassword, string.IsNullOrEmpty(hello.Password) ? "на сервере пароль — укажите его" : "неверный пароль");
+        else if (hello.PlayerName != null && hello.PlayerName.Trim().Length > 32)
+            (reason, reject) = (RejectReason.Other, "имя игрока длиннее 32 символов");
         else if (string.IsNullOrWhiteSpace(hello.PlayerName))
             (reason, reject) = (RejectReason.Other, "пустое имя игрока");
         else if (_options.AllowedNames is { Count: > 0 } allowed && !allowed.Contains(hello.PlayerName.Trim()))
@@ -777,6 +779,9 @@ public sealed class Session
     private void CollectWorldSnapshot(Player player, SnapshotChunkMessage chunk)
     {
         var key = (player.Id, chunk.SnapshotId);
+        // Сборки ушедших игроков (отдающий отключился посреди снимка) не держим в памяти до конца работы сервера.
+        foreach (var stale in _assemblies.Keys.Where(k => !_players.Any(p => p.Id == k.player && p.Online)).ToList())
+            _assemblies.Remove(stale);
         if (!_assemblies.TryGetValue(key, out SnapshotAssembly? a))
         {
             if (chunk.ChunkCount > 65536) { _log($"игрок {player.Id}: снимок {chunk.SnapshotId} — слишком много кусков"); return; }

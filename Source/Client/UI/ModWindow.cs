@@ -98,7 +98,11 @@ public static class BlurBackdrop
         int w = Mathf.Max(48, Screen.width / 8), h = Mathf.Max(27, Screen.height / 8);
         if (rt == null || rt.width != w || rt.height != h)
         {
-            rt?.Release();
+            if (rt != null)
+            {
+                rt.Release();
+                UnityEngine.Object.Destroy(rt);
+            }
             rt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
         }
         if (cam == null)

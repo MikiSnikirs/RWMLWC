@@ -89,7 +89,7 @@ public static class Squads
     public static bool CanEditLook(Squad squad, int playerId) => squad.players.Count == 0 || squad.players.Contains(playerId);
     private const int MaxName = 40;
 
-    public static SquadsComponent? Component => Current.Game?.GetComponent<SquadsComponent>();
+    public static SquadsComponent? Component => RWMLWC.Client.Sim.GameComp<SquadsComponent>.Get();
 
     /// <summary>Может ли игрок приказывать пешке: она без отряда или он участник её отряда (раздел 12.1).</summary>
     public static bool CanCommand(int playerId, Pawn pawn)
@@ -606,6 +606,7 @@ public sealed class Dialog_SquadName : RWMLWC.Client.SessionView.ModWindow
 internal static class Patch_MapInterface_SquadRings
 {
     private static readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
+    private static readonly Dictionary<int, Pawn> spawnedById = new Dictionary<int, Pawn>();
 
     private static void Postfix()
     {
@@ -614,6 +615,12 @@ internal static class Patch_MapInterface_SquadRings
         if (map == null || comp == null || comp.squads.Count == 0 || RimWorld.Planet.WorldRendererUtility.WorldSelected)
         {
             return;
+        }
+        // Один проход по пешкам карты вместо поиска каждой по всем вещам карты (каждый кадр).
+        spawnedById.Clear();
+        foreach (Pawn p in map.mapPawns.AllPawnsSpawned)
+        {
+            spawnedById[p.thingIDNumber] = p;
         }
         foreach (Squad squad in comp.squads)
         {
@@ -624,7 +631,7 @@ internal static class Patch_MapInterface_SquadRings
             }
             foreach (int pawnId in squad.pawnIds)
             {
-                if (ValueCodec.FindThing(map, pawnId) is Pawn pawn && pawn.Spawned)
+                if (spawnedById.TryGetValue(pawnId, out Pawn pawn))
                 {
                     Vector3 center = pawn.DrawPos;
                     center.y = AltitudeLayer.MetaOverlays.AltitudeFor();

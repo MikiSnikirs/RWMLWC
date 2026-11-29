@@ -10,6 +10,8 @@ namespace RWMLWC.Shared.Protocol;
 /// </summary>
 public ref struct PacketReader
 {
+    private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
     private readonly ReadOnlySpan<byte> _data;
     private int _pos;
 
@@ -80,7 +82,7 @@ public ref struct PacketReader
         string s;
         try
         {
-            s = new UTF8Encoding(false, true).GetString(_data.Slice(_pos, len));
+            s = StrictUtf8.GetString(_data.Slice(_pos, len));
         }
         catch (DecoderFallbackException e)
         {

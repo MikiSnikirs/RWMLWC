@@ -546,7 +546,9 @@ internal static class Patch_TradeRequest_StableDefHash
 [HarmonyPatch(typeof(PathFinder), nameof(PathFinder.PathFinderTick))]
 internal static class Patch_PathFinder_CompleteJobsBeforeTick
 {
-    private static readonly MethodInfo? complete = AccessTools.Method(typeof(PathFinder), "ForceCompleteScheduledJobs");
+    // Делегат, а не MethodInfo.Invoke: вызывается на каждую карту в каждом тике.
+    private static readonly Action<PathFinder>? complete = AccessTools.Method(typeof(PathFinder), "ForceCompleteScheduledJobs") is MethodInfo m
+        ? AccessTools.MethodDelegate<Action<PathFinder>>(m) : null;
     private static bool warned;
 
     private static void Postfix(PathFinder __instance)
@@ -564,7 +566,7 @@ internal static class Patch_PathFinder_CompleteJobsBeforeTick
             }
             return;
         }
-        complete.Invoke(__instance, null);
+        complete(__instance);
     }
 }
 

@@ -198,7 +198,8 @@ public static class WorldCommands
 
     private static PacketWriter BeginWorld()
     {
-        Map map = Find.CurrentMap ?? Find.Maps[0];
+        // Карт может не быть совсем (все в караванах): обстановка тогда без выделения.
+        Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null);
         return CommandBus.Begin(map);
     }
 
