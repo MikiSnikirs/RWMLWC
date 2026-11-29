@@ -508,6 +508,12 @@ public static class TestAutomation
             // сборкой ещё расходится на несколько объектов мира и лечится снимком около +200).
             sessionSteps.Enqueue((startTick + 600, "modmech: queue presses", () => ModMechQueuePresses(startTick + 600)));
         }
+        if (cfg.issuer && cfg.scenario == "modwinclicks")
+        {
+            // T-054: нажатие внутри окна мода (Nice Plants Menu) только у автора, после первой общей перезагрузки.
+            sessionSteps.Enqueue((startTick + 600, "modwin: plant browser", ModWinPlantBrowser));
+            sessionSteps.Enqueue((startTick + 700, "modwin: eject", ModWinEject));
+        }
         if (cfg.issuer && cfg.scenario == "modweapons")
         {
             // T-084, проход 2: кнопки модов на снаряжении тестовых колонистов — после каждой смены снаряжения.
@@ -908,6 +914,9 @@ public static class TestAutomation
             {
                 case "modmech":
                     ModMechSpawn();
+                    break;
+                case "modwinclicks":
+                    ModWinSpawn();
                     break;
                 case "modwindows":
                     ModMechSpawn();
@@ -1733,6 +1742,119 @@ public static class TestAutomation
     }
 
     /// <summary>У всех клиентов в тике: по 3 постройки каждого мода — одинаково (порядок по именам, клетки от центра).</summary>
+    // --- сценарий modwinclicks (T-054): нажатие внутри окна мода ---
+
+    private static int modWinBasinId = -1;
+
+    /// <summary>У всех клиентов в тике: гидропонная грядка около центра карты.</summary>
+    private static void ModWinSpawn()
+    {
+        Map map = Find.Maps[0];
+        ThingDef def = ThingDefOf.HydroponicsBasin;
+        foreach (IntVec3 c in CellRect.CenteredOn(map.Center, 30).ClipInsideMap(map).Cells.OrderBy(c => c.z).ThenBy(c => c.x))
+        {
+            CellRect rect = GenAdj.OccupiedRect(c, Rot4.North, def.size).ExpandedBy(1);
+            if (!rect.InBounds(map) || rect.Cells.Any(x => !x.Standable(map) || x.Fogged(map) || x.GetEdifice(map) != null || x.GetFirstPawn(map) != null))
+            {
+                continue;
+            }
+            Thing basin = ThingMaker.MakeThing(def, def.MadeFromStuff ? GenStuff.DefaultStuffFor(def) : null);
+            basin.SetFactionDirect(Faction.OfPlayer);
+            GenSpawn.Spawn(basin, c, map, Rot4.North);
+            modWinBasinId = basin.thingIDNumber;
+            Note($"modwin: basin {modWinBasinId} at {c}, plant={(basin as IPlantToGrowSettable)?.GetPlantDefToGrow()?.defName}");
+            break;
+        }
+        ModWinSpawnStorage(map);
+    }
+
+    private static int modWinItemId = -1;
+
+    /// <summary>Хранилище Adaptive Storage (первое по defName) и стопка в нём — для кнопки «выбросить» во вкладке.</summary>
+    private static void ModWinSpawnStorage(Map map)
+    {
+        System.Type? storageClass = HarmonyLib.AccessTools.TypeByName("AdaptiveStorage.ThingClass");
+        ThingDef[] items = { ThingDefOf.Steel, ThingDefOf.WoodLog, ThingDefOf.Silver, ThingDefOf.MedicineIndustrial, ThingDefOf.MealSimple };
+        // Первое по defName хранилище, чьи настройки по умолчанию принимают хоть один тестовый предмет.
+        ThingDef? def = storageClass == null ? null : DefDatabase<ThingDef>.AllDefsListForReading
+            .Where(d => d.thingClass != null && storageClass.IsAssignableFrom(d.thingClass) && d.BuildableByPlayer && d.size.x <= 2 && d.size.z <= 2
+                && items.Any(i => (d.building?.defaultStorageSettings?.filter ?? d.building?.fixedStorageSettings?.filter)?.Allows(i) == true))
+            .OrderBy(d => d.defName).FirstOrDefault();
+        if (def == null)
+        {
+            Note("modwin: no Adaptive Storage building");
+            return;
+        }
+        foreach (IntVec3 c in CellRect.CenteredOn(map.Center + new IntVec3(6, 0, 0), 30).ClipInsideMap(map).Cells.OrderBy(c => c.z).ThenBy(c => c.x))
+        {
+            CellRect rect = GenAdj.OccupiedRect(c, Rot4.North, def.size).ExpandedBy(1);
+            if (!rect.InBounds(map) || rect.Cells.Any(x => !x.Standable(map) || x.Fogged(map) || x.GetEdifice(map) != null || x.GetFirstPawn(map) != null || x.GetFirstItem(map) != null))
+            {
+                continue;
+            }
+            Thing storage = ThingMaker.MakeThing(def, def.MadeFromStuff ? GenStuff.DefaultStuffFor(def) : null);
+            storage.SetFactionDirect(Faction.OfPlayer);
+            GenSpawn.Spawn(storage, c, map, Rot4.North);
+            StorageSettings? settings = (storage as IStoreSettingsParent)?.GetStoreSettings();
+            ThingDef? itemDef = items.FirstOrDefault(i => settings == null || settings.filter.Allows(i));
+            if (itemDef == null)
+            {
+                Note($"modwin: storage {def.defName} accepts none of the test items");
+                return;
+            }
+            Thing item = ThingMaker.MakeThing(itemDef);
+            item.stackCount = Math.Min(50, itemDef.stackLimit);
+            GenSpawn.Spawn(item, c, map);
+            modWinItemId = item.thingIDNumber;
+            Note($"modwin: storage {def.defName} ({def.modContentPack?.Name}) {storage.thingIDNumber} at {c}, item {itemDef.defName} x{item.stackCount} id {modWinItemId}, stored by {StoreUtility.StoringThing(item)?.def.defName ?? "-"}");
+            return;
+        }
+        Note("modwin: no place for storage");
+    }
+
+    /// <summary>Только у автора: «выбросить 5» во вкладке содержимого Adaptive Storage (ContentsITab.EjectThing).</summary>
+    private static void ModWinEject()
+    {
+        Map map = Find.Maps[0];
+        Thing? item = ValueCodec.FindThing(map, modWinItemId);
+        System.Reflection.MethodInfo? eject = HarmonyLib.AccessTools.Method("AdaptiveStorage.ContentsITab:EjectThing");
+        if (item == null || eject == null)
+        {
+            Note($"modwin: eject skipped (item {(item == null ? "gone" : "ok")}, method {(eject == null ? "missing" : "ok")})");
+            return;
+        }
+        eject.Invoke(null, new object[] { item, 5, IntVec3.Zero });
+        Note($"modwin: eject 5 of {item.def.defName}, local now x{item.stackCount}");
+    }
+
+    /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
+    private static void ModWinPlantBrowser()
+    {
+        Map map = Find.Maps[0];
+        if (ValueCodec.FindThing(map, modWinBasinId) is not IPlantToGrowSettable basin)
+        {
+            Note("modwin: basin is gone");
+            return;
+        }
+        System.Reflection.MethodInfo? set = HarmonyLib.AccessTools.Method("NicePlantsMenu.Dialog_PlantBrowser:SetPlantDefToGrow");
+        if (set == null)
+        {
+            Note("modwin: Nice Plants Menu not loaded");
+            return;
+        }
+        ThingDef? current = basin.GetPlantDefToGrow();
+        ThingDef? plant = DefDatabase<ThingDef>.AllDefsListForReading
+            .Where(d => d.plant != null && d != current && d.plant.sowTags != null && d.plant.sowTags.Contains("Hydroponic"))
+            .OrderBy(d => d.modContentPack == null || d.modContentPack.IsOfficialMod ? 1 : 0).ThenBy(d => d.defName).FirstOrDefault();
+        if (plant == null)
+        {
+            Note("modwin: no hydroponic plant");
+            return;
+        }
+        set.Invoke(null, new object[] { new List<IPlantToGrowSettable> { basin }, plant });
+        Note($"modwin: plant browser {current?.defName} -> {plant.defName} ({plant.modContentPack?.Name}), local now {basin.GetPlantDefToGrow()?.defName}");
+    }
+
     private static void ModMechSpawn()
     {
         Map map = Find.Maps[0];
@@ -2966,6 +3088,15 @@ public static class TestAutomation
         if (Current.Game == null)
         {
             return;
+        }
+        if (modWinBasinId >= 0 && Find.Maps.Count > 0)
+        {
+            Thing? basin = ValueCodec.FindThing(Find.Maps[0], modWinBasinId);
+            Note($"summary: modwin basin {modWinBasinId} plant={(basin as IPlantToGrowSettable)?.GetPlantDefToGrow()?.defName ?? "-"}");
+            Thing? item = ValueCodec.FindThing(Find.Maps[0], modWinItemId);
+            string ejected = string.Join(",", Find.Maps[0].listerThings.AllThings.Where(t => item != null && t.def == item.def && t != item && t.IsForbidden(Faction.OfPlayer))
+                .OrderBy(t => t.thingIDNumber).Select(t => t.thingIDNumber + "x" + t.stackCount));
+            Note($"summary: modwin item {modWinItemId} x{item?.stackCount ?? -1}, forbidden same-def stacks [{ejected}]");
         }
         foreach (Map map in Find.Maps)
         {
