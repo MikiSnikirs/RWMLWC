@@ -687,6 +687,24 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "gear")
+        {
+            sessionSteps.Enqueue((startTick + 300, "gear: drop + eat", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Pawn p = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                SelectOnly(p);
+                ITab_Pawn_Gear tab = (ITab_Pawn_Gear)InspectTabManager.GetSharedInstance(typeof(ITab_Pawn_Gear));
+                Thing? steel = p.inventory.innerContainer.FirstOrDefault(x => x.def == ThingDefOf.Steel);
+                Thing? meal = p.inventory.innerContainer.FirstOrDefault(x => x.def == ThingDefOf.MealSimple);
+                Apparel? ap = p.apparel.WornApparel.OrderBy(a => a.thingIDNumber).FirstOrDefault();
+                int before = LockstepClient.CommandsSent;
+                HarmonyLib.AccessTools.Method(typeof(ITab_Pawn_Gear), "InterfaceDrop").Invoke(tab, new object[] { steel! });
+                if (ap != null) HarmonyLib.AccessTools.Method(typeof(ITab_Pawn_Gear), "InterfaceDrop").Invoke(tab, new object[] { ap });
+                FoodUtility.IngestFromInventoryNow(p, meal!);
+                Note($"gear: drop steel, drop {ap?.def.defName}, eat meal: sent={LockstepClient.CommandsSent - before}, local inv {p.inventory.innerContainer.Count}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "beds")
         {
             sessionSteps.Enqueue((startTick + 300, "beds: assign", () =>
@@ -1166,6 +1184,19 @@ public static class TestAutomation
                 case "areas":
                 case "surgery":
                     break;
+                case "gear":
+                    {
+                        Map m0 = Find.Maps[0];
+                        Pawn p = m0.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                        Thing meal = ThingMaker.MakeThing(ThingDefOf.MealSimple);
+                        meal.stackCount = 2;
+                        p.inventory.innerContainer.TryAdd(meal);
+                        Thing rock = ThingMaker.MakeThing(ThingDefOf.Steel);
+                        rock.stackCount = 10;
+                        p.inventory.innerContainer.TryAdd(rock);
+                        Note($"gear: {p.LabelShort} got meal {meal.thingIDNumber}, steel {rock.thingIDNumber}; apparel {p.apparel.WornApparelCount}");
+                        break;
+                    }
                 case "beds":
                     {
                         Map m0 = Find.Maps[0];
@@ -3952,6 +3983,11 @@ public static class TestAutomation
         {
             Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
                 .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].mapPawns.FreeColonistsSpawned.Count > 0)
+        {
+            Pawn gp = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+            Note($"summary: gear inv [{string.Join(",", gp.inventory.innerContainer.Select(x => x.def.defName + "x" + x.stackCount))}] apparel {gp.apparel.WornApparelCount} job {gp.CurJobDef?.defName}");
         }
         if (bedIds.Count > 0 && Find.Maps.Count > 0)
         {
