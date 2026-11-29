@@ -227,6 +227,9 @@ public sealed class HashRecorder : GameComponent
         if (trace)
         {
             RandTracer.Start(Path.Combine(dir, "randtrace-" + stamp + ".txt"), startTick + denseFrom, startTick + denseTo);
+            // Прогон стартует перед тиком, для которого RandTracer.BeginTick уже вызван: без этого первый тик
+            // прогона (в сессии — первый тик после входа) в трассировку не попадает.
+            RandTracer.BeginTick();
         }
         buffer.Clear();
         buffer.AppendLine($"# RWMLWC determinism run; startTick={startTick}; duration={durationTicks}; interval={Interval}; sessionSeed={PerMapSim.SessionSeed}; scenario={scenario}");

@@ -66,6 +66,12 @@ internal static class VisualRandIsolation
         ("RimWorld.Dialog_NamePlayerFaction", ".ctor"),
         ("RimWorld.Dialog_NamePlayerSettlement", ".ctor"),
         ("Verse.Window", "PostOpen"),
+
+        // Конструктор любого Def: поле debugRandomId = (ushort)Rand.RangeInclusive(0, 65535) (1.7) берёт общий Rand.
+        // Моды создают Def лениво при первом обращении (Genes40k: ModSettings.CustomPreset → new ChapterColourDef):
+        // у одного игрока это случилось вне тика, у другого — в тике (флаг Building_DecorativeFlag в modmech),
+        // общий Rand расходился на 1–9 вызовов сразу после входа (t097c2–c7, трассировка t097c7).
+        ("Verse.Def", ".ctor"),
     };
 
     /// <summary>Сейчас выполняется изолированный визуальный код (вложенность). Для SimCamera.</summary>

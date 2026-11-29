@@ -124,6 +124,9 @@ public static class RandTracer
         {
             buffer.Append(Tag).Append(" < ");
         }
+        // Счётчик Rand до вызова: если он у двух клиентов разошёлся между двумя одинаковыми строками, между ними
+        // были вызовы мимо патчей (встроенные JIT-ом Value/Int) — так находится место, которого в строках нет.
+        buffer.Append('#').Append(MapRandContext.CurrentRawState >> 32).Append(" < ");
 
         StackTrace trace = new StackTrace(1, false);
         int written = 0;
@@ -153,6 +156,11 @@ public static class RandTracer
             written++;
         }
         buffer.Append('\n');
+        // Один тик после входа со сборкой модов даёт миллионы вызовов: сбрасывать на диск и внутри тика.
+        if (buffer.Length > 16 * 1024 * 1024)
+        {
+            Flush();
+        }
     }
 
     private static void Flush()
