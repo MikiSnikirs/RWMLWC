@@ -244,6 +244,17 @@ public static class VirtualUi
         return false;
     }
 
+    /// <summary>Ручное наведение турели (Building_Turret.OrderAttack из прицела) — командой выбора цели по глаголу турели.</summary>
+    internal static bool OnTurretOrderAttack(Building_Turret turret, LocalTargetInfo target)
+    {
+        if (!CommandBus.CaptureActive || turret.Map == null || turret.AttackVerb == null)
+        {
+            return true;
+        }
+        SendTarget(turret.Map.uniqueID, TargetByVerb, 0, target, turret.AttackVerb);
+        return false;
+    }
+
     private static void SendTarget(int mapId, byte form, int serial, LocalTargetInfo target, Verb? verb)
     {
         Map? map = FindMap(mapId);
@@ -327,7 +338,15 @@ public static class VirtualUi
                     TestAutomation.Note($"virtual ui: verb {verbId} not found, dropped");
                     return;
                 }
-                verb.OrderForceTarget(target);
+                if (verb.caster is Building_Turret turretCaster)
+                {
+                    turretCaster.OrderAttack(target); // как прицел игры для турелей (Targeter.OrderVerbForceTarget)
+                    TestAutomation.Note($"virtual ui: turret {turretCaster.thingIDNumber} order attack {target} by player {CommandBus.CurrentPlayerId}, forced now {(turretCaster as Building_TurretGun)?.ForcedTarget}");
+                }
+                else
+                {
+                    verb.OrderForceTarget(target);
+                }
                 break;
             }
             default:
@@ -387,6 +406,21 @@ public static class VirtualUi
                     }
                 }
             }
+        }
+        // Турель: ручное наведение («Атаковать») — глагол её орудия (агент B, 30.11).
+        if (caster is Building_TurretGun gunTurret && gunTurret.gun?.TryGetComp<CompEquippable>() is CompEquippable eq)
+        {
+            foreach (Verb verb in eq.AllVerbs)
+            {
+                if (verb.loadID == loadId)
+                {
+                    return verb;
+                }
+            }
+        }
+        if (caster is Building_Turret turret && turret.AttackVerb?.loadID == loadId)
+        {
+            return turret.AttackVerb;
         }
         return null;
     }
@@ -591,4 +625,10 @@ internal static class Patch_UI_MouseCell
         __result = IntVec3.FromVector3(context.mouseMapPosition);
         return false;
     }
+}
+
+[HarmonyLib.HarmonyPatch(typeof(Building_TurretGun), nameof(Building_TurretGun.OrderAttack))]
+internal static class Patch_Building_TurretGun_OrderAttack
+{
+    private static bool Prefix(Building_TurretGun __instance, LocalTargetInfo targ) => VirtualUi.OnTurretOrderAttack(__instance, targ);
 }

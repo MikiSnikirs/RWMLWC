@@ -687,6 +687,20 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "turret")
+        {
+            sessionSteps.Enqueue((startTick + 400, "turret: order attack", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, turretId) is Building_Turret t)) { Note("turret: none"); return; }
+                Thing? prey = ValueCodec.FindThing(map, turretPreyId);
+                if (prey == null) { Note("turret: no prey"); return; }
+                SelectOnly(t);
+                int before = LockstepClient.CommandsSent;
+                t.OrderAttack(new LocalTargetInfo(prey)); // как прицел игры после щелчка «Атаковать» (Targeter.OrderVerbForceTarget)
+                Note($"turret: order attack {prey.LabelShort} {prey.thingIDNumber} at {prey.Position}: sent={LockstepClient.CommandsSent - before}, local forced {((Building_TurretGun)t).ForcedTarget}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "areas")
         {
             // Окно «Области»: новая, копия (клетки), инвертировать, удалить — как кнопки окна.
@@ -1062,6 +1076,24 @@ public static class TestAutomation
                 case "policies":
                 case "areas":
                     break;
+                case "turret":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef? td = DefDatabase<ThingDef>.GetNamedSilentFail("Turret_MiniTurret");
+                        if (td != null)
+                        {
+                            Thing t = ThingMaker.MakeThing(td, GenStuff.DefaultStuffFor(td));
+                            t.SetFaction(Faction.OfPlayer);
+                            IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(-6, 0, 6), m0, 10f, x => x.GetEdifice(m0) == null && x.GetFirstItem(m0) == null);
+                            GenSpawn.Spawn(t, c, m0);
+                            turretId = t.thingIDNumber;
+                            Pawn prey = PawnGenerator.GeneratePawn(PawnKindDefOf.Thrumbo.race.defName == "Thrumbo" ? DefDatabase<PawnKindDef>.GetNamed("Muffalo") : PawnKindDefOf.Thrumbo, null);
+                            GenSpawn.Spawn(prey, CellFinder.StandableCellNear(c + new IntVec3(6, 0, 0), m0, 4f), m0);
+                            turretPreyId = prey.thingIDNumber;
+                            Note($"turret: spawned {turretId} at {c}, prey {turretPreyId}");
+                        }
+                        break;
+                    }
                 case "psyritual":
                     PsyRitualSpawnSpot();
                     break;
@@ -1998,6 +2030,8 @@ public static class TestAutomation
     }
 
     private static bool ritualPickArmed;
+    private static int turretId = -1;
+    private static int turretPreyId = -1;
     private static int ritualStart = -1;
 
     /// <summary>Только у автора: выбор клетки после ритуала — соседняя свободная клетка мира (как щелчок и «Далее»).</summary>
@@ -3756,6 +3790,10 @@ public static class TestAutomation
         if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
         {
             Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
+        }
+        if (turretId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], turretId) is Building_TurretGun tg)
+        {
+            Note($"summary: turret {turretId} forced target {tg.ForcedTarget}");
         }
         if (Find.Maps.Count > 0)
         {
