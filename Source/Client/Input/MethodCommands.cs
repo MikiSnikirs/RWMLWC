@@ -106,6 +106,10 @@ public static class MethodCommands
         // Переименование (T-089): имя гравикорабля, зоны, области, счёта, политики и всего, что переименовывается
         // окнами игры и модов (IRenameable.RenamableLabel). Объект, который не умеем передать, переименовывается на месте.
         RenameSetters();
+        // Счёт производства: «Хранить в…» и «Учитывать склад…» (агент B, 30.11). Склад, который ValueCodec не умеет
+        // передать, — действие блокируется с сообщением, а не исполняется у одного.
+        Method(typeof(Bill_Production), nameof(Bill_Production.SetStoreMode));
+        Method(typeof(Bill_Production), nameof(Bill_Production.SetIncludeGroup));
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:
