@@ -74,6 +74,17 @@ namespace Multiplayer.Client
     {
         public AsyncTime.AsyncWorldTimeComp asyncWorldTimeComp = new AsyncTime.AsyncWorldTimeComp();
         public Comp.MultiplayerGameComp gameComp = new Comp.MultiplayerGameComp();
+        public MultiplayerWorldComp worldComp = new MultiplayerWorldComp();
+    }
+
+    /// <summary>
+    /// Мировой компонент Multiplayer. Модуль Compatibility для Cinders читает `game.worldComp.factionData`
+    /// (свой рассказчик у каждой фракции игрока); без объекта `worldComp` он падал NullReference каждый кадр.
+    /// В RWMLWC рассказчик один на всех: `factionData` = null — модуль тогда берёт `Find.Storyteller`.
+    /// </summary>
+    public class MultiplayerWorldComp
+    {
+        public System.Collections.IDictionary? factionData;
     }
 
     public static class Multiplayer

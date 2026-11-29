@@ -41,6 +41,14 @@
 | TST-080 | T-080 | сторона друга прошла автопрогоном (23:29 МСК); сравнение хешей — A | 2026-11-14 |
 | TST-019 | T-019 | часть 1 прошла; часть 2 (Steam) — не запускалась; окно входа по SteamID — PR #52 | 2026-11-14 |
 
+## 2026-11-29 11:15 МСК — Агент B — ошибки модуля Cinders; modmech по умолчанию 3600 тиков
+
+**Cinders.** NullReference каждый кадр (десятки тысяч строк за прогон): модуль Compatibility `CindersOfTheEmbergarden.StoryForMap` читает `Multiplayer.Client.Multiplayer.game.worldComp.factionData` (рассказчик у каждой фракции игрока в Multiplayer), а в мосте `MultiplayerGame` не было `worldComp`. Добавлен `MultiplayerWorldComp` с `factionData = null` (`Source/MpBridge/AsyncTimeShims.cs`): при null модуль сам берёт `Find.Storyteller` — у нас рассказчик один. Других обращений к `worldComp` в Compatibility нет (`MultiplayerWorldComp.spectatorFaction` — только в модулях HeartsOfRimWorld и VanillaChristmasDistribution, их в сборке нет).
+
+**modmech.** «own commands executed 149 of 160» — не сбой: нажатия ставятся с +600 тиков через 15, последнее приходится на конец прогона 3000. `run-tst014.ps1`: для `-Scenario modmech` без `-Ticks` — 3600.
+
+Прогоны (оба меньше 15 мин): t098a — ошибок Cinders в журнале 0, расхождений нет; t098b (3600 тиков) — без замечаний теста, исполнено 179 у обоих, failed=0, хеши 943/943 совпали.
+
 ## 2026-11-29 10:40 МСК — Агент B — расхождение при входе со сборкой + Compatibility: конструктор Def
 
 Расхождение из t097c2 (общий `Rand` у получившего мир на 1–9 вызовов больше сразу после входа) повторялось в каждом прогоне (c3–c7). Трассировка: в первом тике после входа (тест ставит постройки 48 модов) у одного клиента лишний вызов — `Def..ctor < ChapterColourDef..ctor < Genes40kModSettings.get_CustomPreset < Building_DecorativeFlag..ctor`. В 1.7 у `Def` поле `debugRandomId = (ushort)Rand.RangeInclusive(0, 65535)`, а Genes40k создаёт Def лениво при первом обращении — у одного игрока раньше, вне тика, у другого в тике. Любой мод, создающий Def в тике, сдвигает общий `Rand` только у части игроков.
@@ -88,6 +96,8 @@ PR #231 (T-055) слит. Тест `SessionTests.OverQuicTwoClientsGetSameOrder`
 
 | Дата | Тест | Коммит | Результат | Что наблюдали |
 |---|---|---|---|---|
+| 2026-11-29 | TST-054 `modmech` + Compatibility, 3600 тиков (t098b) | ветка `b/mp-worldcomp` | **прошёл** | Замечаний теста нет; исполнено 179/179 у обоих, failed=0; хеши 943/943; ошибок Cinders 0 |
+| 2026-11-29 | TST-054 `modmech` + Compatibility (t098a) | ветка `b/mp-worldcomp` | прошёл (кроме нехватки тиков) | Ошибок Cinders в журнале 0 (было ~45 тыс.); сервер — только снимок при входе |
 | 2026-11-29 | TST-054 `modmech` со сборкой + Compatibility после правки Def (t097d1, t097d2); без модов iso2 | ветка `b/def-ctor-rand` | **прошёл** | Сервер: только снимок при входе и автосохранения, расхождений 0; хеши 934/934 совпали в обоих; iso2 — чисто |
 | 2026-11-29 | TST-054 `modmech` + Compatibility с трассировкой (t097c3–c7) | `main` + правки трассировки | расхождение при входе в каждом | c7: лишний `Rand` в `Def..ctor` (Genes40k `ChapterColourDef`) у одного клиента; c6 — трассировка упала с OutOfMemory (исправлено) |
 | 2026-11-29 | TST-054 `modmech` со сборкой + Compatibility (t097c2), копия 1.7.5021 | `main` `168e8f8` | **расхождение при входе**, дальше чисто | Тик 14999: у c1 лишний вызов `Rand`; общий снимок на 15178, после — совпадение; своих нажатий c1 исполнено 149/160 (не хватило тиков) |
