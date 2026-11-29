@@ -530,6 +530,9 @@ public sealed class Session
         switch (m)
         {
             case CommandMessage c:
+                // Уровень прав присылает клиент; изменённый клиент мог бы прислать «не нужно ничего». Для известных видов
+                // команд сервер поднимает его до своего минимума (номера видов не переиспользуются — Client CommandKinds).
+                if (MinRequired.TryGetValue(c.Kind, out PermissionLevel floor) && c.Required < floor) c.Required = floor;
                 PermissionLevel had = LevelOf(player.Id, c.MapId);
                 if (had < c.Required)
                 {
@@ -835,6 +838,14 @@ public sealed class Session
     /// Уровень прав игрока на карте: мир и карта без владельца — полный для всех; владелец — полный;
     /// остальные — выданный владельцем уровень или «нет доступа».
     /// </summary>
+    /// <summary>Минимальный уровень прав по виду команды: 1 разметка, 7/8 окна (фильтры складов — стройка), 9 отряды, остальные действия — полный.</summary>
+    private static readonly Dictionary<int, PermissionLevel> MinRequired = new()
+    {
+        [1] = PermissionLevel.Build, [2] = PermissionLevel.Full, [3] = PermissionLevel.Full, [4] = PermissionLevel.Full,
+        [5] = PermissionLevel.Full, [6] = PermissionLevel.Full, [7] = PermissionLevel.Build, [8] = PermissionLevel.Build,
+        [9] = PermissionLevel.Observer, [10] = PermissionLevel.Full, [11] = PermissionLevel.Full, [13] = PermissionLevel.Full,
+    };
+
     public PermissionLevel LevelOf(int playerId, int mapId)
     {
         if (mapId == ProtocolIds.WorldMapId || !_maps.TryGetValue(mapId, out MapRights? rights)) return PermissionLevel.Full;
