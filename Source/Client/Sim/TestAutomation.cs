@@ -682,6 +682,13 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "ritual")
+        {
+            // Ритуал взлёта гравикорабля (Odyssey) — как игрок: окно ритуала у пульта, кнопка «Начать» (RitualSync, операция 57).
+            sessionSteps.Enqueue((startTick + 300, "ritual: build ship", () => RWMLWC.Client.Input.WorldCommands.SendTestOp(RWMLWC.Client.Input.WorldCommands.TestGravshipOp, 0, 0)));
+            sessionSteps.Enqueue((startTick + 700, "ritual: open window", RitualOpenWindow));
+            sessionSteps.Enqueue((startTick + 800, "ritual: press begin", RitualPressBegin));
+        }
         if (cfg.issuer && cfg.scenario == "gravship")
         {
             // TST-081: c1 командами строит маленький корабль и взлетает с ним на соседнюю клетку мира.
@@ -951,6 +958,8 @@ public static class TestAutomation
                     break;
                 case "vehicles":
                     VehiclesSpawn();
+                    break;
+                case "ritual":
                     break;
                 case "modwindows":
                     ModMechSpawn();
@@ -1784,6 +1793,37 @@ public static class TestAutomation
     }
 
     /// <summary>У всех клиентов в тике: по 3 постройки каждого мода — одинаково (порядок по именам, клетки от центра).</summary>
+    // --- сценарий ritual ---
+
+    private static void RitualOpenWindow()
+    {
+        Map map = Find.Maps[0];
+        Thing? console = map.listerThings.AllThings.Where(t => t.def.defName == "PilotConsole").OrderBy(t => t.thingIDNumber).FirstOrDefault();
+        Precept_Ritual? ritual = Find.IdeoManager.IdeosListForReading.SelectMany(i => i.PreceptsListForReading).OfType<Precept_Ritual>()
+            .Where(p => p.def.defName == "GravshipLaunch").OrderBy(p => p.Id).FirstOrDefault();
+        if (console == null || ritual == null)
+        {
+            Note($"ritual: open: console={(console != null)}, ritual={(ritual != null)}");
+            return;
+        }
+        ritual.ShowRitualBeginWindow(new TargetInfo(console));
+        Window? w = Find.WindowStack.Windows.FirstOrDefault(x => x is Dialog_BeginRitual);
+        Note($"ritual: open '{ritual.def.defName}' (precept {ritual.Id}) at console {console.thingIDNumber}: window={w?.GetType().Name ?? "none"}");
+    }
+
+    private static void RitualPressBegin()
+    {
+        Window? w = Find.WindowStack.Windows.FirstOrDefault(x => x is Dialog_BeginRitual);
+        if (w == null)
+        {
+            Note("ritual: press: no ritual window");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        HarmonyLib.AccessTools.Method(w.GetType(), "Start")!.Invoke(w, null);
+        Note($"ritual: press begin in {w.GetType().Name}: sent={LockstepClient.CommandsSent - before}, window open={Find.WindowStack.IsOpen(w)}");
+    }
+
     // --- сценарий vehicles: Vehicle Framework ---
 
     private static readonly List<int> vehicleIds = new List<int>();
@@ -3461,6 +3501,10 @@ public static class TestAutomation
         if (Current.Game == null)
         {
             return;
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].lordManager.lords.Any(l => l.LordJob is LordJob_Ritual))
+        {
+            Note("summary: ritual lords " + string.Join(", ", Find.Maps[0].lordManager.lords.Select(l => $"{l.LordJob?.GetType().Name}:{l.ownedPawns.Count}:{l.CurLordToil?.GetType().Name}")));
         }
         if (vehicleIds.Count > 0 && Find.Maps.Count > 0)
         {

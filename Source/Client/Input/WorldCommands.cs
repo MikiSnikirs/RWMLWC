@@ -1116,6 +1116,11 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == RitualSync.OpBegin)
+        {
+            RitualSync.Execute(ref r);
+            return;
+        }
         if (op == QuestAcceptSync.OpAccept)
         {
             QuestAcceptSync.Execute(ref r);
