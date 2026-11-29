@@ -43,9 +43,9 @@ public static class ModStyle
         set => _opacity = Mathf.Clamp(value, 0.2f, 1f);
     }
 
-    public static void DrawBackground(Rect rect)
+    public static void DrawBackground(Rect rect, float? opacity = null)
     {
-        Widgets.DrawBoxSolid(rect, new Color(0.07f, 0.08f, 0.09f, Opacity));
+        Widgets.DrawBoxSolid(rect, new Color(0.07f, 0.08f, 0.09f, opacity ?? Opacity));
         GUI.color = new Color(1f, 1f, 1f, 0.18f);
         Widgets.DrawBox(rect);
         GUI.color = Color.white;
@@ -59,7 +59,8 @@ public sealed class ModWindowDrawing : IWindowDrawing
     private readonly DefaultWindowDrawing _default = new DefaultWindowDrawing();
 
     public GUIStyle EmptyStyle => _default.EmptyStyle;
-    public void DoWindowBackground(Rect rect) => ModStyle.DrawBackground(rect);
+    public void DoWindowBackground(Rect rect) =>
+        ModStyle.DrawBackground(rect, (Find.WindowStack?.currentlyDrawnWindow as ModWindow)?.BackgroundOpacity);
     public bool DoCloseButton(Rect rect, string text) => _default.DoCloseButton(rect, text);
     public bool DoClostButtonSmall(Rect rect) => _default.DoClostButtonSmall(rect);
     public void BeginGroup(Rect rect) => _default.BeginGroup(rect);
@@ -79,6 +80,9 @@ public abstract class ModWindow : Window
     }
 
     protected override float Margin => 12f;
+
+    /// <summary>Непрозрачность фона этого окна; по умолчанию — общая настройка (ползунок в панели).</summary>
+    public virtual float? BackgroundOpacity => null;
 
     /// <summary>Вызывать в конце DoWindowContents: нижний край занятого места (в координатах inRect).</summary>
     protected void FitHeight(float usedBottom)

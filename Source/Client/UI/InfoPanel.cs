@@ -108,6 +108,36 @@ internal static class InfoPanel
         DrawPanel();
         DrawNotificationBell();
         UiSelfTest();
+        RatingsSelfTest();
+    }
+
+    private static float _ratingsAt = -1f;
+    private static int _ratingsStep;
+
+    /// <summary>Автопрогон (ratingstest=1), для снимков: через 5 с — экран модов, через 10 с — окно совместимости.</summary>
+    private static void RatingsSelfTest()
+    {
+        if (_ratingsStep >= 2 || Event.current.type != EventType.Repaint || !RWMLWC.Client.World.CaravanSelfTest.ArmKey("ratingstest=1"))
+        {
+            return;
+        }
+        if (_ratingsAt < 0f)
+        {
+            _ratingsAt = Time.realtimeSinceStartup;
+        }
+        float t = Time.realtimeSinceStartup - _ratingsAt;
+        if (_ratingsStep == 0 && t > 5f)
+        {
+            Find.WindowStack.Add(new Page_ModsConfig());
+            TestAutomation.Note("ratingstest: mods page");
+            _ratingsStep = 1;
+        }
+        else if (_ratingsStep == 1 && t > 10f)
+        {
+            Find.WindowStack.Add(new Dialog_ModRatings());
+            TestAutomation.Note("ratingstest: ratings window");
+            _ratingsStep = 2;
+        }
     }
 
     private static float _sessionSeenAt = -1f;
