@@ -715,6 +715,7 @@ public static class TestAutomation
                 HarmonyLib.AccessTools.Method(typeof(ITab_Pawn_Gear), "InterfaceDrop").Invoke(tab, new object[] { steel! });
                 if (ap != null) HarmonyLib.AccessTools.Method(typeof(ITab_Pawn_Gear), "InterfaceDrop").Invoke(tab, new object[] { ap });
                 FoodUtility.IngestFromInventoryNow(p, meal!);
+                p.outfits.forcedHandler.Reset(); // как кнопка «снять принудительное» вкладки «Назначения»
                 Note($"gear: drop steel, drop {ap?.def.defName}, eat meal: sent={LockstepClient.CommandsSent - before}, local inv {p.inventory.innerContainer.Count}");
             }));
         }
@@ -1208,7 +1209,9 @@ public static class TestAutomation
                         Thing rock = ThingMaker.MakeThing(ThingDefOf.Steel);
                         rock.stackCount = 10;
                         p.inventory.innerContainer.TryAdd(rock);
-                        Note($"gear: {p.LabelShort} got meal {meal.thingIDNumber}, steel {rock.thingIDNumber}; apparel {p.apparel.WornApparelCount}");
+                        Apparel? forcedAp = p.apparel.WornApparel.OrderBy(a => a.thingIDNumber).LastOrDefault();
+                        if (forcedAp != null) p.outfits.forcedHandler.SetForced(forcedAp, true);
+                        Note($"gear: {p.LabelShort} got meal {meal.thingIDNumber}, steel {rock.thingIDNumber}; apparel {p.apparel.WornApparelCount}, forced {forcedAp?.def.defName}");
                         break;
                     }
                 case "beds":
@@ -4002,7 +4005,7 @@ public static class TestAutomation
         {
             Pawn gp = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
             Note($"summary: first colonist name '{gp.Name?.ToStringFull}' title '{gp.story?.title}'");
-            Note($"summary: gear inv [{string.Join(",", gp.inventory.innerContainer.Select(x => x.def.defName + "x" + x.stackCount))}] apparel {gp.apparel.WornApparelCount} job {gp.CurJobDef?.defName}");
+            Note($"summary: gear inv [{string.Join(",", gp.inventory.innerContainer.Select(x => x.def.defName + "x" + x.stackCount))}] apparel {gp.apparel.WornApparelCount} forced {gp.outfits?.forcedHandler.SomethingIsForced} job {gp.CurJobDef?.defName}");
         }
         if (bedIds.Count > 0 && Find.Maps.Count > 0)
         {
