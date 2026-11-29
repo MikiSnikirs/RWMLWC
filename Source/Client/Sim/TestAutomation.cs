@@ -686,6 +686,40 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "areas")
+        {
+            // Окно «Области»: новая, копия (клетки), инвертировать, удалить — как кнопки окна.
+            sessionSteps.Enqueue((startTick + 300, "areas: new + copy", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                map.areaManager.TryMakeNewAllowed(out Area_Allowed _);
+                Area src = map.areaManager.Home;
+                if (map.areaManager.TryMakeNewAllowed(out Area_Allowed copy))
+                {
+                    foreach (IntVec3 c in src.ActiveCells) copy[c] = true;
+                }
+                Note($"areas: new + copy of home ({src.TrueCount} cells) pressed");
+            }));
+            sessionSteps.Enqueue((startTick + 450, "areas: invert + delete", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                List<Area_Allowed> allowed = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).ToList();
+                allowed[allowed.Count - 1].Invert();
+                allowed[0].Delete();
+                Note($"areas: invert {allowed[allowed.Count - 1].ID}, delete {allowed[0].ID} pressed");
+            }));
+            sessionSteps.Enqueue((startTick + 600, "areas: copy big", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Area src = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderByDescending(a => a.TrueCount).First();
+                // Как кнопка «Копировать» строки, но клетки — не все: шахматный узор, чтобы проверить отрезки.
+                if (map.areaManager.TryMakeNewAllowed(out Area_Allowed copy))
+                {
+                    foreach (IntVec3 c in src.ActiveCells) if ((c.x + c.z) % 3 == 0) copy[c] = true;
+                }
+                Note($"areas: copy of {src.ID} pressed");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "policies")
         {
             // Окно политик одежды: «Новая», «Копировать», «По умолчанию», «Удалить» — как кнопки окна.
@@ -1025,6 +1059,7 @@ public static class TestAutomation
                     ritualStart = Find.TickManager.TicksGame;
                     break;
                 case "policies":
+                case "areas":
                     break;
                 case "psyritual":
                     PsyRitualSpawnSpot();
@@ -3704,6 +3739,10 @@ public static class TestAutomation
         if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
         {
             Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
+        }
+        if (Find.Maps.Count > 0)
+        {
+            Note("summary: areas " + string.Join(", ", Find.Maps[0].areaManager.AllAreas.OrderBy(a => a.ID).Select(a => $"{a.ID}:{a.Label}:{a.TrueCount}")));
         }
         if (Current.Game != null)
         {
