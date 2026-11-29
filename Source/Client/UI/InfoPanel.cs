@@ -337,7 +337,7 @@ internal static class InfoPanel
         // Новое уведомление — подложка и значок коротко трясутся (0,6 с); непросмотренные — медленная волна
         // размера и яркости подложки (период 2,6 с), значок при этом неподвижен.
         const float baseSize = 30f;
-        float scale = 1f;
+        int grow = 0;
         float shake = 0f;
         float flash = 0f;
         float t = now - _popStart;
@@ -350,11 +350,12 @@ internal static class InfoPanel
         else if (unseen > 0)
         {
             float wave = 0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 2.6f);
-            scale = 1f + 0.12f * wave;
+            grow = Mathf.RoundToInt(3f * wave);
         }
-        Rect r = new Rect(UI.screenWidth / 2f - baseSize / 2f + shake, top, baseSize, baseSize);
-        float size = baseSize * scale;
-        Rect bg = new Rect(r.center.x - size / 2f, r.center.y - size / 2f, size, size);
+        // Целые пиксели: дробные края округлялись каждый по-своему, и подложка «дышала» неровно относительно значка.
+        // Теперь она растёт ровно на grow пикселей с каждой стороны от центра значка.
+        Rect r = new Rect(Mathf.Round(UI.screenWidth / 2f - baseSize / 2f + shake), Mathf.Round(top), baseSize, baseSize);
+        Rect bg = r.ExpandedBy(grow);
         if (unseen > 0)
         {
             float glow = 0.72f + 0.28f * (0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 2.6f));
