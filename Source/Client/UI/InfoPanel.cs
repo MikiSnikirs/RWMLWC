@@ -334,25 +334,25 @@ internal static class InfoPanel
         {
             top = bar.DrawLocs.Max(v => v.y) + bar.Size.y + 20f;
         }
-        // Значок неподвижен и крупный; анимируется только подложка (выскок, мигание и пульс — мягко и медленно).
+        // Новое уведомление — подложка и значок коротко трясутся (0,6 с); непросмотренные — медленная волна
+        // размера и яркости подложки (период 2,6 с), значок при этом неподвижен.
         const float baseSize = 40f;
         float scale = 1f;
+        float shake = 0f;
         float flash = 0f;
         float t = now - _popStart;
-        if (t < 1.4f)
+        if (t < 0.6f)
         {
-            // Выскок нового уведомления: подложка вырастает и затухающе покачивается, вспышка гаснет.
-            float k = t / 1.4f;
-            scale = 1f + 0.55f * Mathf.Exp(-3.5f * k) * Mathf.Abs(Mathf.Cos(k * 7f));
-            flash = 1f - k;
+            float k = t / 0.6f;
+            shake = 5f * Mathf.Sin(t * 45f) * (1f - k);
+            flash = 0.5f * (1f - k);
         }
         else if (unseen > 0)
         {
-            // Непросмотренные: медленная волна размера и яркости (период 2,6 с).
             float wave = 0.5f + 0.5f * Mathf.Sin(now * Mathf.PI * 2f / 2.6f);
             scale = 1f + 0.12f * wave;
         }
-        Rect r = new Rect(UI.screenWidth / 2f - baseSize / 2f, top, baseSize, baseSize);
+        Rect r = new Rect(UI.screenWidth / 2f - baseSize / 2f + shake, top, baseSize, baseSize);
         float size = baseSize * scale;
         Rect bg = new Rect(r.center.x - size / 2f, r.center.y - size / 2f, size, size);
         if (unseen > 0)
@@ -366,9 +366,12 @@ internal static class InfoPanel
         }
         if (flash > 0f)
         {
-            Widgets.DrawBoxSolid(bg, new Color(1f, 1f, 1f, 0.6f * flash));
+            Widgets.DrawBoxSolid(bg, new Color(1f, 1f, 1f, flash));
         }
-        GUI.DrawTexture(r.ContractedBy(4f), ModTex.Bell);
+        // Значок на 25% меньше прежнего (24 вместо 32) и того же оттенка, что подложка, только темнее — акцент на фоне.
+        GUI.color = unseen > 0 ? new Color(0.55f, 0.32f, 0.04f) : new Color(1f, 1f, 1f, 0.85f);
+        GUI.DrawTexture(r.ContractedBy(8f), ModTex.Bell);
+        GUI.color = Color.white;
         if (Mouse.IsOver(r))
         {
             Widgets.DrawHighlight(r);
