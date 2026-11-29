@@ -336,7 +336,7 @@ internal static class InfoPanel
         }
         // Новое уведомление — подложка и значок коротко трясутся (0,6 с); непросмотренные — медленная волна
         // размера и яркости подложки (период 2,6 с), значок при этом неподвижен.
-        const float baseSize = 40f;
+        const float baseSize = 30f;
         float scale = 1f;
         float shake = 0f;
         float flash = 0f;
@@ -344,7 +344,7 @@ internal static class InfoPanel
         if (t < 0.6f)
         {
             float k = t / 0.6f;
-            shake = 5f * Mathf.Sin(t * 45f) * (1f - k);
+            shake = 4f * Mathf.Sin(t * 45f) * (1f - k);
             flash = 0.5f * (1f - k);
         }
         else if (unseen > 0)
@@ -368,16 +368,16 @@ internal static class InfoPanel
         {
             Widgets.DrawBoxSolid(bg, new Color(1f, 1f, 1f, flash));
         }
-        // Значок на 25% меньше прежнего (24 вместо 32) и того же оттенка, что подложка, только темнее — акцент на фоне.
+        // Подложка 30 (на 25% меньше прежних 40), значок 24 — того же оттенка, что подложка, только темнее (акцент на фоне).
         GUI.color = unseen > 0 ? new Color(0.55f, 0.32f, 0.04f) : new Color(1f, 1f, 1f, 0.85f);
-        GUI.DrawTexture(r.ContractedBy(8f), ModTex.Bell);
+        GUI.DrawTexture(r.ContractedBy(3f), ModTex.Bell);
         GUI.color = Color.white;
         if (Mouse.IsOver(r))
         {
             Widgets.DrawHighlight(r);
         }
         // Число уведомлений — значок в углу (тоже неподвижен).
-        Rect badge = new Rect(r.xMax - 10f, r.y - 8f, 18f, 18f);
+        Rect badge = new Rect(r.xMax - 8f, r.y - 8f, 16f, 16f);
         Widgets.DrawBoxSolid(badge, new Color(0.75f, 0.1f, 0.1f, 0.95f));
         Text.Font = GameFont.Tiny;
         Text.Anchor = TextAnchor.MiddleCenter;
