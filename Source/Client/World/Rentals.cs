@@ -81,11 +81,11 @@ public static class Rentals
     internal const byte OpRecall = 26;
     public const int MaxDays = 60;
 
-    public static RentalsComponent? Component => Current.Game?.GetComponent<RentalsComponent>();
+    public static RentalsComponent? Component => RWMLWC.Client.Sim.GameComp<RentalsComponent>.Get();
 
     private static void Send(byte op, Action<PacketWriter> body)
     {
-        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null); // карт может не быть (все в караванах)
         PacketWriter w = CommandBus.Begin(map);
         w.WriteByte(op);
         body(w);

@@ -47,12 +47,38 @@ internal static class VehicleFrameworkCompat
             }
             RwmlwcMod.HarmonyInstance.Patch(m, prefix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(Prefix)));
             gotoAction = m;
+            // Пути машин VF считает в своём потоке (VehiclePathingSystem.dedicatedThread): готовый путь приходит у игроков на
+            // разных тиках, и машина едет по-разному (rf-vve: расхождение позиций вещей посреди поездки). В сессии поток
+            // считается недоступным — VF идёт штатным путём без потока (как с выключенным debugUseMultithreading).
+            Type? pathing = AccessTools.TypeByName("Vehicles.VehiclePathingSystem");
+            foreach (string prop in new[] { "ThreadAlive", "ThreadAvailable" })
+            {
+                MethodInfo? getter = pathing == null ? null : AccessTools.PropertyGetter(pathing, prop);
+                if (getter != null)
+                {
+                    RwmlwcMod.HarmonyInstance.Patch(getter, prefix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(NoThreadInSession)));
+                }
+                else
+                {
+                    Log.Warning("[RWMLWC] Vehicle Framework: не найден VehiclePathingSystem." + prop + " — пути машин могут считаться в потоке");
+                }
+            }
             Log.Message("[RWMLWC] Vehicle Framework: приказы машинам «ехать сюда» — командой");
         }
         catch (Exception ex)
         {
             Log.Warning("[RWMLWC] Vehicle Framework: патч не поставлен: " + ex.Message);
         }
+    }
+
+    private static bool NoThreadInSession(ref bool __result)
+    {
+        if (RWMLWC.Client.Sim.LockstepClient.CurrentState == RWMLWC.Client.Sim.LockstepClient.State.Off)
+        {
+            return true;
+        }
+        __result = false;
+        return false;
     }
 
     public static bool IsVehicle(Pawn? p) => p != null && vehicleType != null && vehicleType.IsInstanceOfType(p);

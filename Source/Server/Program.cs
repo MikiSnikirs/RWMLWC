@@ -252,8 +252,19 @@ internal static class Program
                     });
                     break;
                 case "saves":
-                    foreach (SaveCopy c in store.List())
-                        Console.WriteLine($"  мир {c.WorldId:X16}, тик {c.Tick}, {c.SavedUtc.ToLocalTime():g}, {c.Size} байт");
+                    // В потоке сессии: она же удаляет старые копии, и чтение папки из потока консоли могло упасть.
+                    host.Post(_ =>
+                    {
+                        try
+                        {
+                            foreach (SaveCopy c in store.List())
+                                Console.WriteLine($"  мир {c.WorldId:X16}, тик {c.Tick}, {c.SavedUtc.ToLocalTime():g}, {c.Size} байт");
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine("список копий не прочитан: " + ex.Message);
+                        }
+                    });
                     break;
                 case "stop":
                 case "exit":

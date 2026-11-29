@@ -28,6 +28,9 @@ internal static class SessionLongEvents
 
     private static int pending;
 
+    /// <summary>Новая сессия или её конец: очередь долгих событий игра чистит при выходе в меню (GenScene.GoToMainMenu).</summary>
+    public static void Reset() => pending = 0;
+
     /// <summary>Тест (ключ tracelong=1): писать вызовы Rand внутри долгих событий сессии в randtrace-long-*.txt.</summary>
     public static bool TraceLong;
 
@@ -95,7 +98,7 @@ internal static class SessionLongEvents
         };
         exceptionHandler = ex =>
         {
-            pending = Math.Max(0, pending - 1);
+            // Счётчик уже уменьшил finally обёртки выше (игра зовёт обработчик после исключения из действия).
             TestAutomation.Note("long event FAILED in session: " + ex.GetType().Name + ": " + ex.Message);
             Log.Error("[RWMLWC] долгое событие в сессии упало (игра продолжается): " + ex);
         };

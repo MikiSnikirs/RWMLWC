@@ -28,7 +28,9 @@ namespace RWMLWC.Client.Sim;
 internal static class FrameIndependentState
 {
     private static readonly AccessTools.FieldRef<SkyManager, float>? skyGlow = FieldRefOrNull<SkyManager, float>("curSkyGlowInt");
-    private static readonly MethodInfo? currentSkyTarget = AccessTools.Method(typeof(SkyManager), "CurrentSkyTarget");
+    // Делегат, а не MethodInfo.Invoke: вызывается на каждую карту в каждом кадре.
+    private static readonly Func<SkyManager, SkyTarget>? currentSkyTarget = AccessTools.Method(typeof(SkyManager), "CurrentSkyTarget") is MethodInfo m
+        ? AccessTools.MethodDelegate<Func<SkyManager, SkyTarget>>(m) : null;
     private static readonly AccessTools.FieldRef<SignalManager, int>? signalsThisFrame = FieldRefOrNull<SignalManager, int>("signalsThisFrame");
     private static readonly FieldInfo? accessibleThingsFrame = AccessTools.Field(typeof(PlayerItemAccessibilityUtility), "cachedAccessibleThingsForFrame");
     private static bool warned;
@@ -62,7 +64,7 @@ internal static class FrameIndependentState
             {
                 if (skyGlow != null && currentSkyTarget != null)
                 {
-                    skyGlow(map.skyManager) = ((SkyTarget)currentSkyTarget.Invoke(map.skyManager, null)!).glow;
+                    skyGlow(map.skyManager) = currentSkyTarget(map.skyManager).glow;
                 }
                 map.powerNetManager.UpdatePowerNetsAndConnections_First();
                 map.regionAndRoomUpdater.TryRebuildDirtyRegionsAndRooms();

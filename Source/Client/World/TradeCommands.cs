@@ -36,9 +36,12 @@ public static class TradeCommands
         Pawn? negotiator = TradeSession.playerNegotiator;
         if (trader == null || negotiator == null)
         {
-            return true;
+            // В сессии сделка вне команды прошла бы только у этого игрока — не исполняем.
+            Messages.Message("RWMLWC: торговая сессия потеряна — откройте торговлю заново", MessageTypeDefOf.RejectInput, false);
+            actuallyTraded = false;
+            return false;
         }
-        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null); // карт может не быть (все в караванах)
         PacketWriter w = CommandBus.Begin(map);
         w.WriteByte(OpTrade);
         if (!WriteTrader(w, trader))
@@ -144,7 +147,12 @@ public static class TradeCommands
             return;
         }
         MapRandContext.Enter(map ?? negotiator.MapHeld);
-        // Прежняя торговая сессия этого клиента (окно автора, скрытое окно у остальных) — заменяется.
+        // Торговая сессия — статическая и общая на клиента: у другого игрока может быть открыто своё окно торговли.
+        // На время сделки она подменяется и затем возвращается (раньше — Close(): окно другого игрока ломалось).
+        ITrader? savedTrader = TradeSession.trader;
+        Pawn? savedNegotiator = TradeSession.playerNegotiator;
+        TradeDeal? savedDeal = TradeSession.deal;
+        bool savedGift = TradeSession.giftMode;
         TradeSession.SetupWith(trader, negotiator, gift);
         try
         {
@@ -165,7 +173,17 @@ public static class TradeCommands
         }
         finally
         {
-            TradeSession.Close();
+            if (savedTrader != null && savedNegotiator != null && savedDeal != null && !(ReferenceEquals(savedTrader, trader) && ReferenceEquals(savedNegotiator, negotiator)))
+            {
+                TradeSession.trader = savedTrader;
+                TradeSession.playerNegotiator = savedNegotiator;
+                TradeSession.deal = savedDeal;
+                TradeSession.giftMode = savedGift;
+            }
+            else
+            {
+                TradeSession.Close();
+            }
         }
     }
 }

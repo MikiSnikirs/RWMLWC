@@ -223,7 +223,7 @@ public static class StylingStationSync
         if (_step == 0 && LockstepClient.PlayerId == 1 && tick >= startTick + 300)
         {
             _step = 1;
-            Map map = Find.CurrentMap ?? Find.Maps[0];
+            Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null); // карт может не быть (все в караванах)
             PacketWriter w = CommandBus.Begin(map);
             w.WriteByte(OpTestStyling);
             LockstepClient.SendCommand(ProtocolIds.WorldMapId, CommandKinds.WorldAction, PermissionLevel.Full, w.ToArray());

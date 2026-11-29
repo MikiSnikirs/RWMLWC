@@ -80,7 +80,7 @@ public static class SplitColonies
     /// <summary>Номер кусков сборки для круга <paramref name="roundId"/> (снимок или автосохранение).</summary>
     public static int BundleId(int roundId) => roundId | 0x40000000;
 
-    public static SplitColoniesComponent? Component => Current.Game?.GetComponent<SplitColoniesComponent>();
+    public static SplitColoniesComponent? Component => GameComp<SplitColoniesComponent>.Get();
 
     public static bool ModeOn => Component?.enabled ?? false;
 
@@ -158,6 +158,13 @@ public static class SplitColonies
 
     /// <summary>Полный сейв последней загрузки: из него берётся колония, если её свежей копии нет.</summary>
     private static (byte[] packed, int tick) lastLoaded;
+
+    /// <summary>Новая сессия: копии карт прошлой сессии (возможно, другого мира) не годятся.</summary>
+    internal static void ResetSessionCaches()
+    {
+        lastBundles.Clear();
+        lastLoaded = default;
+    }
 
     public static byte[] StripForeignMaps(byte[] packed)
     {

@@ -149,7 +149,7 @@ public static class SharedWindows
 
     private static PacketWriter Begin(Entry e, byte op)
     {
-        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null); // карт может не быть (все в караванах)
         PacketWriter w = CommandBus.Begin(map);
         w.WriteByte(op);
         w.WriteInt32(e.author);
@@ -273,6 +273,7 @@ public static class SharedWindows
     private static void Close(Entry e)
     {
         e.closed = true;
+        entries.Remove((e.author, e.serial)); // иначе запись держала бы окно со списками вещей до конца игры
         if (e.shownHere)
         {
             e.shownHere = false;

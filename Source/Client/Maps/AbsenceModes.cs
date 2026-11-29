@@ -73,7 +73,7 @@ public sealed class AbsenceModesComponent : GameComponent
 
 public static class AbsenceModes
 {
-    public static AbsenceModesComponent? Component => Current.Game?.GetComponent<AbsenceModesComponent>();
+    public static AbsenceModesComponent? Component => RWMLWC.Client.Sim.GameComp<AbsenceModesComponent>.Get();
 
     public static AbsenceMode Get(Map map) => Component?.Get(map.uniqueID) ?? AbsenceMode.Stasis;
 

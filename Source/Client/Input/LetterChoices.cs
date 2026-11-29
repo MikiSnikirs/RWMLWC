@@ -142,13 +142,24 @@ public static class LetterChoices
 [HarmonyPatch(typeof(ChoiceLetter), nameof(ChoiceLetter.OpenLetter))]
 internal static class Patch_ChoiceLetter_OpenLetter_Remember
 {
-    private static void Postfix(ChoiceLetter __instance)
+    // Помечается только окно, открытое именно этим вызовом: постфикс идёт и когда префикс (MissingMap) запретил
+    // открытие, и тогда «последнее окно» — чужое (другое письмо или окно мода), его варианты получили бы номер этого письма.
+    private static void Prefix(out Dialog_NodeTree? __state)
     {
-        if (!LockstepClient.InSession)
+        __state = LockstepClient.InSession ? Find.WindowStack.Windows.OfType<Dialog_NodeTree>().LastOrDefault() : null;
+    }
+
+    private static void Postfix(ChoiceLetter __instance, bool __runOriginal, Dialog_NodeTree? __state)
+    {
+        if (!LockstepClient.InSession || !__runOriginal)
         {
             return;
         }
         Dialog_NodeTree? w = Find.WindowStack.Windows.OfType<Dialog_NodeTree>().LastOrDefault();
+        if (w == null || ReferenceEquals(w, __state))
+        {
+            return; // новое окно не открылось
+        }
         DiaNode? node = w == null ? null : Traverse.Create(w).Field("curNode").GetValue<DiaNode>();
         if (node != null)
         {

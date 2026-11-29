@@ -90,9 +90,26 @@ public static class HostedSession
     /// Запустить сессию. Вызывать из главного потока (слушающий Steam-сокет открывается здесь).
     /// <paramref name="port"/> 0 — любой свободный.
     /// </summary>
+    private static bool _stopHooked;
+
     public static void Start(int startTick, int port = 0, bool steam = true, uint? seed = null)
     {
         if (Running) throw new InvalidOperationException("сессия уже запущена");
+        if (!_stopHooked)
+        {
+            // Хост вышел из сессии любым путём (главное меню, загрузка другого сейва, приглашение Steam), а не только
+            // «Остановить сессию»: сервер в его игре закрывается, иначе Steam продолжал звать друзей, а «Создать игру»
+            // отвечала «сетевая игра уже идёт» до перезапуска.
+            _stopHooked = true;
+            RWMLWC.Client.Sim.LockstepClient.SessionStopping += () =>
+            {
+                if (Running)
+                {
+                    Stop();
+                    SteamInvite.Clear();
+                }
+            };
+        }
         Directory.CreateDirectory(DataDir);
         var cert = ServerCertificate.LoadOrCreate(Path.Combine(DataDir, "server.pfx"));
         // Настройки хоста — RWMLWC/host.txt (T-065). direct_port > 0 — принимать и прямые подключения по коду.

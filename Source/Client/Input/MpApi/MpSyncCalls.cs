@@ -147,7 +147,16 @@ internal static class MpSync
 
     private static readonly Stack<List<Watched>> watchStack = new Stack<List<Watched>>();
 
-    public static void WatchBegin() => watchStack.Push(new List<Watched>());
+    public static void WatchBegin()
+    {
+        // Мод, у которого между WatchBegin и WatchEnd упало исключение, не закрыл свой кадр: без предела стек рос бы
+        // каждый кадр, и наблюдения писались бы в чужой кадр.
+        if (watchStack.Count > 32)
+        {
+            watchStack.Clear();
+        }
+        watchStack.Push(new List<Watched>());
+    }
 
     public static void Watch(ApiField field, object? target, object? index)
     {
@@ -169,6 +178,9 @@ internal static class MpSync
         {
             return;
         }
+        // Сначала откатить все изменённые поля (игру меняет только команда), потом отправлять: если отправка одного
+        // поля упадёт (значение нечем передать), остальные не останутся изменёнными только у этого игрока.
+        List<(Watched w, object? now)> changed = new List<(Watched, object?)>();
         foreach (Watched watched in list)
         {
             object? now = watched.field.GetValue(watched.target, watched.index);
@@ -176,8 +188,19 @@ internal static class MpSync
             {
                 continue;
             }
-            watched.field.SetValue(watched.target, watched.index, watched.before); // игру меняет только команда
-            watched.field.SendValue(watched.target, watched.index, now);
+            watched.field.SetValue(watched.target, watched.index, watched.before);
+            changed.Add((watched, now));
+        }
+        foreach ((Watched watched, object? now) in changed)
+        {
+            try
+            {
+                watched.field.SendValue(watched.target, watched.index, now);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorOnce($"[RWMLWC] Multiplayer API: поле «{watched.field.key}» не отправлено: {ex.Message}", watched.field.key.GetHashCode());
+            }
         }
     }
 }

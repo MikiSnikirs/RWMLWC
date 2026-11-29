@@ -111,7 +111,7 @@ public static class CommandBus
     }
 
     /// <summary>Начать команду: записывает обстановку автора. Дальше вызывающий дописывает данные команды и зовёт Send.</summary>
-    public static PacketWriter Begin(Map map, UnityEngine.Vector3? mouseMapPosition = null)
+    public static PacketWriter Begin(Map? map, UnityEngine.Vector3? mouseMapPosition = null)
     {
         PacketWriter w = new PacketWriter(256);
         CommandContext context = CommandContext.Capture(map);
@@ -132,12 +132,77 @@ public static class CommandBus
         LockstepClient.SendCommand(map.uniqueID, kind, required, payload.ToArray());
     }
 
+    // Prefs.DevMode напрямую в данных настроек: свойство при выключении сбрасывает godMode, закрывает палитру и
+    // пересохраняет настройки, а здесь нужно лишь временно подменить значение.
+    private static readonly System.Reflection.FieldInfo? PrefsDataField = HarmonyLib.AccessTools.Field(typeof(Prefs), "data");
+    private static readonly System.Reflection.FieldInfo? DevModeField = HarmonyLib.AccessTools.Field(typeof(PrefsData), "devMode");
+
+    private static bool DevModeRaw
+    {
+        get => Prefs.DevMode;
+        set
+        {
+            object? data = PrefsDataField?.GetValue(null);
+            if (data != null && DevModeField != null && (bool)DevModeField.GetValue(data) != value)
+            {
+                DevModeField.SetValue(data, value);
+            }
+        }
+    }
+
     /// <summary>Команда действует на выделенные объекты автора (кнопки, меню, цель, правый щелчок, «идти»).</summary>
     private static bool ActsOnSelection(int kind) =>
         kind == CommandKinds.GizmoClick || kind == CommandKinds.MenuOption || kind == CommandKinds.TargetPicked
         || kind == CommandKinds.MapRightClick || kind == CommandKinds.PawnGoto;
 
     /// <summary>Исполнить команду из общего порядка. Вызывается между тиками, у всех клиентов на одном и том же тике.</summary>
+    /// <summary>Действие на карте мира, когда карт нет ни у кого (обстановка автора без выделения).</summary>
+    private static void ExecuteWorldWithoutMaps(CommandOrderedMessage command)
+    {
+        bool own = command.PlayerId == LockstepClient.PlayerId;
+        bool previousGodMode = DebugSettings.godMode;
+        bool beganTick = !MapRandContext.InTick;
+        try
+        {
+            PacketReader reader = new PacketReader(command.Payload);
+            CommandContext context = CommandContext.Read(ref reader);
+            DebugSettings.godMode = context.godMode;
+            Executing = true;
+            ExecutingRemote = !own;
+            CurrentPlayerId = command.PlayerId;
+            CurrentSeq = command.Seq;
+            Context = context;
+            if (beganTick)
+            {
+                MapRandContext.BeginTick();
+            }
+            MapRandContext.Enter(null);
+            WorldCommands.ExecuteWorldAction(ref reader);
+            Executed++;
+            if (own)
+            {
+                ExecutedOwn++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Failed++;
+            TestAutomation.Note($"command #{command.Seq} kind {command.Kind} (no maps) FAILED: {ex}");
+            Log.Error($"[RWMLWC] команда #{command.Seq} (вид {command.Kind}, карт нет) упала: {ex}");
+        }
+        finally
+        {
+            if (beganTick)
+            {
+                MapRandContext.EndTick();
+            }
+            Executing = false;
+            ExecutingRemote = false;
+            Context = null;
+            DebugSettings.godMode = previousGodMode;
+        }
+    }
+
     public static void Execute(CommandOrderedMessage command)
     {
         Game game = Current.Game;
@@ -160,6 +225,11 @@ public static class CommandBus
         {
             map = maps[0];
         }
+        if (map == null && command.MapId == ProtocolIds.WorldMapId && command.Kind == CommandKinds.WorldAction)
+        {
+            ExecuteWorldWithoutMaps(command); // карт нет совсем: все колонисты в караванах
+            return;
+        }
         if (map == null)
         {
             Failed++;
@@ -171,8 +241,10 @@ public static class CommandBus
         sbyte previousMapIndex = game.currentMapIndex;
         Map? previousMap = game.CurrentMap;
         bool previousGodMode = DebugSettings.godMode;
+        bool previousDevMode = DevModeRaw;
         List<object> selection = Find.Selector.SelectedObjects;
         List<object>? savedSelection = null;
+        List<object>? substituted = null;
         bool beganTick = !MapRandContext.InTick;
         try
         {
@@ -186,8 +258,16 @@ public static class CommandBus
                 savedSelection = new List<object>(selection);
                 selection.Clear();
                 selection.AddRange(contextSelection);
+                substituted = new List<object>(contextSelection);
             }
             DebugSettings.godMode = context.godMode;
+            // Кнопки разработчика видны при DevMode && godMode (DebugSettings.ShowDevGizmos). godMode включается только в
+            // режиме разработчика, значит у автора с godMode DevMode тоже включён — на время команды как у автора, иначе
+            // у игрока без режима разработчика такая кнопка не найдётся и команда пропадёт только у него.
+            if (context.godMode)
+            {
+                DevModeRaw = true;
+            }
 
             Executing = true;
             ExecutingRemote = !own;
@@ -281,9 +361,11 @@ public static class CommandBus
             ExecutingRemote = false;
             Context = null;
             DebugSettings.godMode = previousGodMode;
-            if (!own && savedSelection != null)
+            DevModeRaw = previousDevMode;
+            // Чужая команда: вернуть игроку его выделение. Своя — тоже, если за время задержки игрок выделил другое, а сама
+            // команда выделение не меняла (иначе выделение молча возвращалось на прежнюю пешку, и следующий приказ уходил ей).
+            if (savedSelection != null && (!own || (substituted != null && selection.Count == substituted.Count && System.Linq.Enumerable.SequenceEqual(selection, substituted))))
             {
-                // Чужая команда: вернуть игроку его выделение.
                 selection.Clear();
                 foreach (object o in savedSelection)
                 {
@@ -325,7 +407,7 @@ public sealed class CommandContext
 
     private readonly List<(byte kind, int id)> selection = new List<(byte, int)>();
 
-    public static CommandContext Capture(Map map)
+    public static CommandContext Capture(Map? map)
     {
         CommandContext context = new CommandContext { godMode = DebugSettings.godMode };
         try
@@ -345,7 +427,7 @@ public sealed class CommandContext
             context.mouseMapPosition = default;
         }
         List<object> selected = Find.Selector.SelectedObjects;
-        for (int i = 0; i < selected.Count && context.selection.Count < MaxSelection; i++)
+        for (int i = 0; map != null && i < selected.Count && context.selection.Count < MaxSelection; i++)
         {
             if (TryRef(selected[i], map, out (byte, int) reference))
             {

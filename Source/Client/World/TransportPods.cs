@@ -48,7 +48,7 @@ public static class TransportPods
 
     private static PacketWriter Begin(byte op)
     {
-        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Map? map = Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null); // карт может не быть (все в караванах)
         PacketWriter w = CommandBus.Begin(map);
         w.WriteByte(op);
         return w;

@@ -169,6 +169,9 @@ public static class LockstepClient
         gameLoadedPending = false;
         forcePauseActive = false;
         MapAccess.Reset();
+        compose = null;
+        SessionLongEvents.Reset();
+        SplitColonies.ResetSessionCaches();
         connecting = connectingTask;
         state = State.Connecting;
         TestAutomation.Note($"lockstep: connecting to {description} as '{name}'");
@@ -188,9 +191,17 @@ public static class LockstepClient
         catch (Exception)
         {
         }
+        EndSession();
+    }
+
+    /// <summary>Общая уборка конца сессии: и при выходе игрока, и когда сервер закрыл соединение.</summary>
+    private static void EndSession()
+    {
         connection = null;
         connecting = null;
         state = State.Off;
+        compose = null;
+        SessionLongEvents.Reset();
         try
         {
             SessionStopping?.Invoke();
@@ -301,8 +312,7 @@ public static class LockstepClient
         if (!conn.IsOpen)
         {
             TestAutomation.Note("lockstep: connection closed: " + conn.CloseReason);
-            connection = null;
-            state = State.Off;
+            EndSession(); // как при выходе: SessionStopping вернёт личные настройки модов
             return false;
         }
 

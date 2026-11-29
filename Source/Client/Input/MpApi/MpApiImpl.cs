@@ -55,14 +55,35 @@ public sealed class MpApiImpl : IAPI
 
     public void WatchBegin() => MpSync.WatchBegin();
 
-    public void Watch(Type targetType, string fieldName, object? target = null, object? index = null) =>
-        FindField(targetType?.FullName + "/" + fieldName)?.Watch(target, index);
+    // Watch зовут из кода отрисовки каждый кадр: вне перехвата — сразу выходим, без склейки строк и поиска.
+    public void Watch(Type targetType, string fieldName, object? target = null, object? index = null)
+    {
+        if (!CommandBus.CaptureActive)
+        {
+            return;
+        }
+        string key = targetType?.FullName + "/" + fieldName;
+        // Статическое поле зарегистрировано ключом "/Тип/поле" (RegisterSyncField(FieldInfo)).
+        (FindField(key) ?? FindField("/" + key))?.Watch(target, index);
+    }
 
-    public void Watch(object target, string fieldName, object? index = null) =>
+    public void Watch(object target, string fieldName, object? index = null)
+    {
+        if (!CommandBus.CaptureActive)
+        {
+            return;
+        }
         FindField(target.GetType().FullName + "/" + fieldName)?.Watch(target, index);
+    }
 
-    public void Watch(string memberPath, object? target = null, object? index = null) =>
+    public void Watch(string memberPath, object? target = null, object? index = null)
+    {
+        if (!CommandBus.CaptureActive)
+        {
+            return;
+        }
         (FindField("/" + memberPath) ?? FindField((target?.GetType().FullName ?? "") + "/" + memberPath))?.Watch(target, index);
+    }
 
     public void WatchEnd() => MpSync.WatchEnd();
 
