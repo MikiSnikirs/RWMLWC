@@ -256,6 +256,9 @@ public static class TestAutomation
                     // modsites settlements: начинать с фракции, чей defName не меньше этого (одна карта на прогон).
                     modSitesFrom = value;
                     break;
+                case "modsitesfight":
+                    modSitesFight = value == "1";
+                    break;
                 case "modsitesmax":
                     if (int.TryParse(value, out int maxSites) && maxSites >= 1 && maxSites <= 20)
                     {
@@ -2578,10 +2581,93 @@ public static class TestAutomation
     }
 
     private static readonly HashSet<string> modSitesTried = new HashSet<string>();
+    private static bool modSitesFight;
+    // По номерам, а не ссылкам: после общей перезагрузки объекты карты и фракции новые (t101b — «map is gone»).
+    private static int modSitesFightMapId = -1;
+    private static int modSitesFightFactionId = -1;
+    private static int modSitesFightStart = -1;
+
+    /// <summary>
+    /// modsitesfight=1: у всех в тике — фракция поселения враждебна, у края карты высаживается отряд из 6 колонистов с
+    /// автоматами, призванных; защитники базы сами начинают бой. Раз в 300 тиков — кто жив с каждой стороны.
+    /// </summary>
+    private static void ModSitesStartFight(Map map, Faction enemy)
+    {
+        try
+        {
+            enemy.SetRelationDirect(Faction.OfPlayer, FactionRelationKind.Hostile, false);
+            ThingDef? gun = DefDatabase<ThingDef>.GetNamedSilentFail("Gun_AssaultRifle");
+            // Высадка в 15–25 клетках от защитников (у края карты бой за 2400 тиков не начинался — t101a).
+            List<Pawn> defenders = map.mapPawns.SpawnedPawnsInFaction(enemy).Where(p => !p.Dead && !p.Downed).OrderBy(p => p.thingIDNumber).ToList();
+            IntVec3 center = defenders.Count > 0 ? defenders[0].Position : map.Center;
+            if (!CellFinder.TryFindRandomCellNear(center, map, 25, c => c.Standable(map) && !c.Fogged(map) && !c.Roofed(map) && c.DistanceTo(center) >= 15f
+                    && map.reachability.CanReach(c, center, Verse.AI.PathEndMode.Touch, TraverseParms.For(TraverseMode.PassDoors)), out IntVec3 edge)
+                && !CellFinder.TryFindRandomEdgeCellWith(c => c.Standable(map), map, 0f, out edge))
+            {
+                Note("modsites: fight — no landing cell");
+                return;
+            }
+            int made = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                Pawn p = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
+                IntVec3 cell = CellFinder.RandomClosewalkCellNear(edge, map, 4);
+                GenSpawn.Spawn(p, cell, map);
+                if (gun != null && p.equipment != null)
+                {
+                    p.equipment.DestroyAllEquipment();
+                    p.equipment.AddEquipment((ThingWithComps)ThingMaker.MakeThing(gun));
+                }
+                if (p.drafter != null)
+                {
+                    p.drafter.Drafted = true;
+                }
+                // Приказ атаковать ближайшего защитника (в тике у всех одинаково).
+                Pawn? target = defenders.OrderBy(d => d.Position.DistanceToSquared(cell)).ThenBy(d => d.thingIDNumber).FirstOrDefault();
+                if (target != null)
+                {
+                    Verse.AI.Job job = Verse.JobMaker.MakeJob(RimWorld.JobDefOf.AttackStatic, target);
+                    job.playerForced = true;
+                    p.jobs.TryTakeOrderedJob(job, Verse.AI.JobTag.DraftedOrder);
+                }
+                made++;
+            }
+            modSitesFightMapId = map.uniqueID;
+            modSitesFightFactionId = enemy.loadID;
+            modSitesFightStart = Find.TickManager.TicksGame;
+            Note($"modsites: fight — {made} colonists at {edge} on map {map.uniqueID}, enemy {enemy.def.defName} hostile={enemy.HostileTo(Faction.OfPlayer)}, enemies {map.mapPawns.SpawnedPawnsInFaction(enemy).Count}");
+        }
+        catch (Exception ex)
+        {
+            Note($"modsites: fight FAILED: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static void ModSitesFightReport()
+    {
+        if (modSitesFightMapId < 0 || modSitesFightStart < 0 || (Find.TickManager.TicksGame - modSitesFightStart) % 300 != 0 || Find.TickManager.TicksGame == modSitesFightStart)
+        {
+            return;
+        }
+        Map? map = Find.Maps.FirstOrDefault(m => m.uniqueID == modSitesFightMapId);
+        if (map == null)
+        {
+            Note("modsites: fight — map is gone");
+            modSitesFightMapId = -1;
+            return;
+        }
+        Faction? modSitesFightFaction = Find.FactionManager.AllFactionsListForReading.FirstOrDefault(f => f.loadID == modSitesFightFactionId);
+        int ours = map.mapPawns.SpawnedPawnsInFaction(Faction.OfPlayer).Count(p => !p.Dead && !p.Downed);
+        int oursDown = map.mapPawns.SpawnedPawnsInFaction(Faction.OfPlayer).Count(p => p.Downed);
+        int theirs = modSitesFightFaction == null ? 0 : map.mapPawns.SpawnedPawnsInFaction(modSitesFightFaction).Count(p => !p.Dead && !p.Downed);
+        int theirsDown = modSitesFightFaction == null ? 0 : map.mapPawns.SpawnedPawnsInFaction(modSitesFightFaction).Count(p => p.Downed);
+        Note($"modsites: fight +{Find.TickManager.TicksGame - modSitesFightStart}: ours up {ours} down {oursDown}, enemy up {theirs} down {theirsDown}, corpses {map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).Count}");
+    }
     private static string modSitesFrom = "";
 
     private static void ModSitesTick()
     {
+        ModSitesFightReport();
         int elapsed = Find.TickManager.TicksGame - modSitesStart;
         if (elapsed < 300 || (elapsed - 300) % 600 != 0)
         {
@@ -2632,6 +2718,10 @@ public static class TestAutomation
         {
             Map map = GetOrGenerateMapUtility.GetOrGenerateMap(parent.Tile, null);
             Note($"modsites: step {step} generated map {map.uniqueID} for {what}: things {map.listerThings.AllThings.Count}, pawns {map.mapPawns.AllPawnsCount} at tick {Find.TickManager.TicksGame}");
+            if (modSitesFight && parent.Faction != null)
+            {
+                ModSitesStartFight(map, parent.Faction);
+            }
         }
         catch (Exception ex)
         {
