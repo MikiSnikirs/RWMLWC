@@ -686,6 +686,21 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "naming")
+        {
+            // Итог окна — как кнопка «Готово» (оба имени).
+            sessionSteps.Enqueue((startTick + 400, "naming: confirm", () =>
+            {
+                int before = LockstepClient.CommandsSent;
+                NamePlayerFactionDialogUtility.Named("Тест Фракция");
+                if (Find.Maps[0].Parent is Settlement st)
+                {
+                    NamePlayerSettlementDialogUtility.Named(st, "Тест Поселение");
+                }
+                Find.WindowStack.TryRemove(typeof(Dialog_NamePlayerFactionAndSettlement), doCloseSound: false);
+                Note($"naming: confirmed, sent={LockstepClient.CommandsSent - before}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "psyritual")
         {
             // Пси-ритуал Anomaly (провокация пустоты) — как игрок: окно у места ритуала, «Начать» (PsychicRitualSync, операция 58).
@@ -979,6 +994,17 @@ public static class TestAutomation
                 case "psyritual":
                     PsyRitualSpawnSpot();
                     break;
+                case "naming":
+                    {
+                        // Как игра: окно имени фракции и поселения открывается у всех.
+                        Settlement? st = Find.Maps[0].Parent as Settlement;
+                        if (st != null)
+                        {
+                            Find.WindowStack.Add(new Dialog_NamePlayerFactionAndSettlement(st));
+                        }
+                        Note($"naming: dialog opened here={(st != null)}");
+                        break;
+                    }
                 case "uncorpse":
                     {
                         // issue Multiplayer #959: неестественный труп Anomaly (у всех в тике, затем он «преследует» колониста).
@@ -3643,6 +3669,10 @@ public static class TestAutomation
         if (Current.Game != null && Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t.def.defName == "PilotConsole") || Current.Game?.Gravship != null)
         {
             Note($"summary: gravship tilepicker active={Find.TilePicker.Active}, in flight={(Current.Game?.Gravship != null)}, maps={Find.Maps.Count}");
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].Parent is Settlement nst && nst.namedByPlayer)
+        {
+            Note($"summary: naming faction '{Faction.OfPlayer.Name}', settlement '{nst.Name}', dialogs open {Find.WindowStack.Windows.Count(w => w is Dialog_NamePlayerFactionAndSettlement)}");
         }
         if (Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t is UnnaturalCorpse))
         {
