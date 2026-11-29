@@ -682,6 +682,12 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "psyritual")
+        {
+            // Пси-ритуал Anomaly (провокация пустоты) — как игрок: окно у места ритуала, «Начать» (PsychicRitualSync, операция 58).
+            sessionSteps.Enqueue((startTick + 500, "psyritual: open window", PsyRitualOpenWindow));
+            sessionSteps.Enqueue((startTick + 600, "psyritual: press begin", PsyRitualPressBegin));
+        }
         if (cfg.issuer && cfg.scenario == "ritual")
         {
             // Ритуал взлёта гравикорабля (Odyssey) — как игрок: окно ритуала у пульта, кнопка «Начать» (RitualSync, операция 57).
@@ -960,6 +966,9 @@ public static class TestAutomation
                     VehiclesSpawn();
                     break;
                 case "ritual":
+                    break;
+                case "psyritual":
+                    PsyRitualSpawnSpot();
                     break;
                 case "modwindows":
                     ModMechSpawn();
@@ -1793,6 +1802,57 @@ public static class TestAutomation
     }
 
     /// <summary>У всех клиентов в тике: по 3 постройки каждого мода — одинаково (порядок по именам, клетки от центра).</summary>
+    // --- сценарий psyritual ---
+
+    private static int psySpotId = -1;
+
+    private static void PsyRitualSpawnSpot()
+    {
+        Map map = Find.Maps[0];
+        ThingDef? def = DefDatabase<ThingDef>.GetNamedSilentFail("PsychicRitualSpot");
+        if (def == null)
+        {
+            Note("psyritual: no PsychicRitualSpot (Anomaly off?)");
+            return;
+        }
+        IntVec3 cell = CellFinder.StandableCellNear(map.Center + new IntVec3(6, 0, 6), map, 10f, c => c.GetEdifice(map) == null && c.GetFirstItem(map) == null);
+        Thing spot = ThingMaker.MakeThing(def);
+        spot.SetFaction(Faction.OfPlayer);
+        GenSpawn.Spawn(spot, cell, map);
+        psySpotId = spot.thingIDNumber;
+        Note($"psyritual: spot {psySpotId} at {cell}");
+    }
+
+    private static void PsyRitualOpenWindow()
+    {
+        Map map = Find.Maps[0];
+        Thing? spot = psySpotId >= 0 ? ValueCodec.FindThing(map, psySpotId) : null;
+        PsychicRitualDef? def = DefDatabase<PsychicRitualDef>.GetNamedSilentFail("VoidProvocation");
+        if (spot == null || def == null)
+        {
+            Note($"psyritual: open: spot={(spot != null)}, def={(def != null)}");
+            return;
+        }
+        Verse.AI.Group.PsychicRitualCandidatePool pool = def.FindCandidatePool();
+        Verse.AI.Group.PsychicRitualRoleAssignments a = def.BuildRoleAssignments(new TargetInfo(spot));
+        a.TryAssignAnyUnassigned(pool.AllCandidatePawns.OrderBy(p => p.thingIDNumber).ToList());
+        Find.WindowStack.Add(new Dialog_BeginPsychicRitual(def, pool, a, map));
+        Note($"psyritual: window open for '{def.defName}', assigned {a.AssignedPawnCount}");
+    }
+
+    private static void PsyRitualPressBegin()
+    {
+        Window? w = Find.WindowStack.Windows.FirstOrDefault(x => x is Dialog_BeginPsychicRitual);
+        if (w == null)
+        {
+            Note("psyritual: press: no window");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        HarmonyLib.AccessTools.Method(w.GetType(), "Start")!.Invoke(w, null);
+        Note($"psyritual: press begin: sent={LockstepClient.CommandsSent - before}, window open={Find.WindowStack.IsOpen(w)}");
+    }
+
     // --- сценарий ritual ---
 
     private static void RitualOpenWindow()
@@ -3502,7 +3562,7 @@ public static class TestAutomation
         {
             return;
         }
-        if (Find.Maps.Count > 0 && Find.Maps[0].lordManager.lords.Any(l => l.LordJob is LordJob_Ritual))
+        if (Find.Maps.Count > 0 && Find.Maps[0].lordManager.lords.Any(l => l.LordJob is LordJob_Ritual || l.LordJob is LordJob_PsychicRitual))
         {
             Note("summary: ritual lords " + string.Join(", ", Find.Maps[0].lordManager.lords.Select(l => $"{l.LordJob?.GetType().Name}:{l.ownedPawns.Count}:{l.CurLordToil?.GetType().Name}")));
         }
