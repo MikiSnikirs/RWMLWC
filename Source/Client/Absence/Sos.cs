@@ -112,20 +112,3 @@ public static class Sos
         }
     }
 }
-
-// Значок «SOS» в ряду переключателей справа внизу (рядом с кнопкой окна сессии), только в сетевой игре.
-[HarmonyPatch(typeof(PlaySettings), nameof(PlaySettings.DoPlaySettingsGlobalControls))]
-internal static class Patch_PlaySettings_SosButton
-{
-    private static void Postfix(WidgetRow row)
-    {
-        if (row == null || !LockstepClient.InSession)
-        {
-            return;
-        }
-        if (row.ButtonIcon(LetterDefOf.ThreatBig.Icon, "RWMLWC: SOS — позвать остальных игроков на помощь сюда (туда, куда смотрит камера)"))
-        {
-            Sos.Send();
-        }
-    }
-}

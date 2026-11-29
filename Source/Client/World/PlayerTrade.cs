@@ -252,7 +252,7 @@ public sealed class Dialog_PlayerTrade : RWMLWC.Client.SessionView.ModWindow
     private readonly Dictionary<int, int> _want = new Dictionary<int, int>();
     private UnityEngine.Vector2 _scrollA, _scrollB;
 
-    public override UnityEngine.Vector2 InitialSize => new UnityEngine.Vector2(760f, 560f);
+    public override UnityEngine.Vector2 InitialSize => new UnityEngine.Vector2(640f, 520f);
 
     public Dialog_PlayerTrade(Pawn guest)
     {
@@ -273,15 +273,27 @@ public sealed class Dialog_PlayerTrade : RWMLWC.Client.SessionView.ModWindow
     public override void DoWindowContents(UnityEngine.Rect inRect)
     {
         Text.Font = GameFont.Medium;
-        Widgets.Label(new UnityEngine.Rect(inRect.x, inRect.y, inRect.width, 32f), "Обмен с колонией игрока");
+        Widgets.Label(new UnityEngine.Rect(inRect.x, inRect.y, inRect.width - 24f, 30f), "Обмен с колонией игрока");
         Text.Font = GameFont.Small;
-        float half = (inRect.width - 20f) / 2f;
-        Widgets.Label(new UnityEngine.Rect(inRect.x, inRect.y + 36f, half, 24f), "Отдаю (у " + _guest.LabelShort + ")");
-        Widgets.Label(new UnityEngine.Rect(inRect.x + half + 20f, inRect.y + 36f, half, 24f), "Прошу (рядом на их карте)");
-        float listY = inRect.y + 62f, listH = inRect.height - 62f - 44f;
-        DrawList(new UnityEngine.Rect(inRect.x, listY, half, listH), Mine(), _give, ref _scrollA);
-        DrawList(new UnityEngine.Rect(inRect.x + half + 20f, listY, half, listH), Theirs(), _want, ref _scrollB);
-        if (Widgets.ButtonText(new UnityEngine.Rect(inRect.xMax - 180f, inRect.yMax - 36f, 180f, 34f), "Предложить"))
+        float half = (inRect.width - 12f) / 2f;
+        List<Thing> mine = Mine(), theirs = Theirs();
+        UnityEngine.GUI.color = new UnityEngine.Color(1f, 1f, 1f, 0.8f);
+        Widgets.Label(new UnityEngine.Rect(inRect.x, inRect.y + 34f, half, 22f), "Отдаю (у " + _guest.LabelShort + ")");
+        Widgets.Label(new UnityEngine.Rect(inRect.x + half + 12f, inRect.y + 34f, half, 22f), "Прошу (рядом на их карте)");
+        UnityEngine.GUI.color = UnityEngine.Color.white;
+        // Высота списков — по самому длинному, но не больше окна.
+        float listY = inRect.y + 58f;
+        float listH = UnityEngine.Mathf.Clamp(System.Math.Max(System.Math.Max(mine.Count, theirs.Count), 1) * RowStep, RowStep * 3f, InitialSize.y - Margin * 2f - 58f - 40f);
+        DrawList(new UnityEngine.Rect(inRect.x, listY, half, listH), mine, _give, ref _scrollA);
+        DrawList(new UnityEngine.Rect(inRect.x + half + 12f, listY, half, listH), theirs, _want, ref _scrollB);
+        float by = listY + listH + 8f;
+        int giveN = mine.Count(t => _give.TryGetValue(t.thingIDNumber, out int n) && n > 0);
+        int wantN = theirs.Count(t => _want.TryGetValue(t.thingIDNumber, out int n) && n > 0);
+        UnityEngine.GUI.color = new UnityEngine.Color(1f, 1f, 1f, 0.75f);
+        Widgets.Label(new UnityEngine.Rect(inRect.x, by + 5f, inRect.width - 190f, 24f), $"Выбрано: отдаю {giveN}, прошу {wantN}");
+        UnityEngine.GUI.color = UnityEngine.Color.white;
+        FitHeight(by + 30f);
+        if (Widgets.ButtonText(new UnityEngine.Rect(inRect.xMax - 170f, by, 170f, 30f), "Предложить"))
         {
             var give = Mine().Where(t => _give.TryGetValue(t.thingIDNumber, out int n) && n > 0).Select(t => (t, _give[t.thingIDNumber])).ToList();
             var want = Theirs().Where(t => _want.TryGetValue(t.thingIDNumber, out int n) && n > 0).Select(t => (t, _want[t.thingIDNumber])).ToList();
@@ -295,19 +307,40 @@ public sealed class Dialog_PlayerTrade : RWMLWC.Client.SessionView.ModWindow
         }
     }
 
+    private const float RowStep = 24f;
+
     private static void DrawList(UnityEngine.Rect rect, List<Thing> things, Dictionary<int, int> counts, ref UnityEngine.Vector2 scroll)
     {
-        UnityEngine.Rect view = new UnityEngine.Rect(0f, 0f, rect.width - 16f, things.Count * 28f);
+        Widgets.DrawBoxSolid(rect, new UnityEngine.Color(1f, 1f, 1f, 0.03f));
+        if (things.Count == 0)
+        {
+            UnityEngine.GUI.color = new UnityEngine.Color(1f, 1f, 1f, 0.6f);
+            Widgets.Label(new UnityEngine.Rect(rect.x + 6f, rect.y + 3f, rect.width - 6f, 22f), "пусто");
+            UnityEngine.GUI.color = UnityEngine.Color.white;
+            return;
+        }
+        UnityEngine.Rect view = new UnityEngine.Rect(0f, 0f, rect.width - 16f, things.Count * RowStep);
         Widgets.BeginScrollView(rect, ref scroll, view);
         for (int i = 0; i < things.Count; i++)
         {
             Thing t = things[i];
             counts.TryGetValue(t.thingIDNumber, out int n);
-            UnityEngine.Rect row = new UnityEngine.Rect(0f, i * 28f, view.width, 26f);
-            Widgets.Label(new UnityEngine.Rect(row.x, row.y + 3f, row.width - 120f, 24f), $"{t.LabelCapNoCount} ({t.stackCount})");
-            if (Widgets.ButtonText(new UnityEngine.Rect(row.xMax - 116f, row.y, 34f, 26f), "−") && n > 0) counts[t.thingIDNumber] = n - 1;
-            Widgets.Label(new UnityEngine.Rect(row.xMax - 78f, row.y + 3f, 40f, 24f), n.ToString());
-            if (Widgets.ButtonText(new UnityEngine.Rect(row.xMax - 38f, row.y, 34f, 26f), "+") && n < t.stackCount) counts[t.thingIDNumber] = n + 1;
+            UnityEngine.Rect row = new UnityEngine.Rect(0f, i * RowStep, view.width, RowStep - 2f);
+            if (n > 0)
+            {
+                Widgets.DrawBoxSolid(row, new UnityEngine.Color(0.95f, 0.75f, 0.3f, 0.15f));
+            }
+            else if (Mouse.IsOver(row))
+            {
+                Widgets.DrawHighlight(row);
+            }
+            Widgets.Label(new UnityEngine.Rect(row.x + 4f, row.y + 1f, row.width - 92f, RowStep), $"{t.LabelCapNoCount} ({t.stackCount})");
+            TooltipHandler.TipRegion(row, t.LabelCap);
+            if (Widgets.ButtonText(new UnityEngine.Rect(row.xMax - 86f, row.y, 24f, row.height), "−") && n > 0) counts[t.thingIDNumber] = n - 1;
+            Text.Anchor = UnityEngine.TextAnchor.MiddleCenter;
+            Widgets.Label(new UnityEngine.Rect(row.xMax - 62f, row.y, 36f, row.height), n.ToString());
+            Text.Anchor = UnityEngine.TextAnchor.UpperLeft;
+            if (Widgets.ButtonText(new UnityEngine.Rect(row.xMax - 26f, row.y, 24f, row.height), "+") && n < t.stackCount) counts[t.thingIDNumber] = n + 1;
         }
         Widgets.EndScrollView();
     }

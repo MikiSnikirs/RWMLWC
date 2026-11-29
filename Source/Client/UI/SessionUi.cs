@@ -340,23 +340,6 @@ public class Dialog_Session : RWMLWC.Client.SessionView.ModWindow
 }
 
 // Кнопка окна сессии в ряду переключателей справа внизу (рядом с кнопкой карт A), только в сетевой игре.
-[HarmonyPatch(typeof(PlaySettings), nameof(PlaySettings.DoPlaySettingsGlobalControls))]
-internal static class Patch_PlaySettings_SessionButton
-{
-    private static void Postfix(WidgetRow row, bool worldView)
-    {
-        if (row == null || LockstepClient.CurrentState == LockstepClient.State.Off) return;
-        string tip = "RWMLWC: игроки и чат";
-        if (SessionUi.Unread > 0) tip += $" (новых сообщений: {SessionUi.Unread})";
-        if (row.ButtonIcon(TexButton.ToggleLog, tip))
-        {
-            Dialog_Session? open = Find.WindowStack.WindowOfType<Dialog_Session>();
-            if (open != null) open.Close();
-            else Find.WindowStack.Add(new Dialog_Session());
-        }
-    }
-}
-
 // Строка состояния подключения над правым нижним углом.
 [HarmonyPatch(typeof(MapInterface), nameof(MapInterface.MapInterfaceOnGUI_AfterMainTabs))]
 internal static class Patch_MapInterface_SessionStatus
