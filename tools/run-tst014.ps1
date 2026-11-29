@@ -41,6 +41,9 @@ function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+# modmech queues presses from start+600 every 15 ticks (up to ~160 with the mod pack): 3000 ticks end right at the
+# last press, which then never executes. Default to 3600 unless -Ticks is given.
+if ($Scenario -eq 'modmech' -and -not $PSBoundParameters.ContainsKey('Ticks')) { $Ticks = 3600 }
 
 if (-not $NoBuild) {
     Step 'Building (tools\setup.ps1)'
