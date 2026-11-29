@@ -970,6 +970,21 @@ public static class TestAutomation
                 case "psyritual":
                     PsyRitualSpawnSpot();
                     break;
+                case "uncorpse":
+                    {
+                        // issue Multiplayer #959: неестественный труп Anomaly (у всех в тике, затем он «преследует» колониста).
+                        IncidentDef? d = DefDatabase<IncidentDef>.GetNamedSilentFail("UnnaturalCorpseArrival");
+                        Map m0 = Find.Maps[0];
+                        if (d == null)
+                        {
+                            Note("uncorpse: no UnnaturalCorpseArrival");
+                            break;
+                        }
+                        IncidentParms p = StorytellerUtility.DefaultParmsNow(d.category, m0);
+                        bool ok = d.Worker.TryExecute(p);
+                        Note($"uncorpse: UnnaturalCorpseArrival executed={ok}, corpses on map {m0.listerThings.AllThings.Count(t => t is UnnaturalCorpse)}");
+                        break;
+                    }
                 case "modwindows":
                     ModMechSpawn();
                     break;
@@ -3561,6 +3576,10 @@ public static class TestAutomation
         if (Current.Game == null)
         {
             return;
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].listerThings.AllThings.Any(t => t is UnnaturalCorpse))
+        {
+            Note("summary: unnatural corpses " + string.Join(", ", Find.Maps[0].listerThings.AllThings.OfType<UnnaturalCorpse>().Select(c => $"{c.thingIDNumber}@{c.PositionHeld}")));
         }
         if (Find.Maps.Count > 0 && Find.Maps[0].lordManager.lords.Any(l => l.LordJob is LordJob_Ritual || l.LordJob is LordJob_PsychicRitual))
         {
