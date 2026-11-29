@@ -687,6 +687,19 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "rename")
+        {
+            sessionSteps.Enqueue((startTick + 300, "rename: pawn", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Pawn p = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                int before = LockstepClient.CommandsSent;
+                // Как кнопка «Принять» окна Dialog_NamePawn.
+                p.Name = new NameTriple("Тест", "Тестик", "Тестов");
+                if (p.story != null) p.story.Title = "испытатель";
+                Note($"rename: sent={LockstepClient.CommandsSent - before}, local name {p.Name.ToStringFull}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "gear")
         {
             sessionSteps.Enqueue((startTick + 300, "gear: drop + eat", () =>
@@ -1183,6 +1196,7 @@ public static class TestAutomation
                 case "policies":
                 case "areas":
                 case "surgery":
+                case "rename":
                     break;
                 case "gear":
                     {
@@ -3987,6 +4001,7 @@ public static class TestAutomation
         if (Find.Maps.Count > 0 && Find.Maps[0].mapPawns.FreeColonistsSpawned.Count > 0)
         {
             Pawn gp = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+            Note($"summary: first colonist name '{gp.Name?.ToStringFull}' title '{gp.story?.title}'");
             Note($"summary: gear inv [{string.Join(",", gp.inventory.innerContainer.Select(x => x.def.defName + "x" + x.stackCount))}] apparel {gp.apparel.WornApparelCount} job {gp.CurJobDef?.defName}");
         }
         if (bedIds.Count > 0 && Find.Maps.Count > 0)
