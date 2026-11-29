@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using RimWorld;
@@ -57,6 +58,82 @@ public static class ValueCodec
     private static Dictionary<string, Type>? typesByName;
 
     /// <summary>Значения такого типа умеем передавать.</summary>
+    // Настройки нового счёта (вставка скопированного счёта: Clone даёт счёт со всеми настройками образца, а раньше
+    // передавался только рецепт): простые поля счёта по имени и разрешённое в фильтре ингредиентов (агент B, 30.11).
+    private static readonly HashSet<string> BillSkip = new HashSet<string> { "loadID", "billStack", "recipe", "precept", "ingredientFilter", "deleted" };
+
+    private static List<FieldInfo> BillFields(Type type)
+    {
+        List<FieldInfo> list = new List<FieldInfo>();
+        for (Type? t = type; t != null && typeof(Bill).IsAssignableFrom(t); t = t.BaseType)
+        {
+            FieldInfo[] fields = t.GetFields(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Array.Sort(fields, (a, b) => string.CompareOrdinal(a.Name, b.Name));
+            foreach (FieldInfo f in fields)
+            {
+                if (!f.IsInitOnly && !BillSkip.Contains(f.Name) && !f.Name.Contains("<") && Supports(f.FieldType))
+                {
+                    list.Add(f);
+                }
+            }
+        }
+        return list;
+    }
+
+    private static void WriteBillSettings(PacketWriter w, Bill bill)
+    {
+        List<FieldInfo> fields = BillFields(bill.GetType());
+        w.WriteInt32(fields.Count);
+        foreach (FieldInfo f in fields)
+        {
+            w.WriteString(f.Name);
+            Write(w, f.GetValue(bill));
+        }
+        ThingFilter? filter = bill.ingredientFilter;
+        List<ThingDef> allowed = filter == null ? new List<ThingDef>() : filter.AllowedThingDefs.OrderBy(d => d.shortHash).ToList();
+        w.WriteBool(filter != null);
+        w.WriteInt32(allowed.Count);
+        foreach (ThingDef d in allowed)
+        {
+            w.WriteString(d.defName);
+        }
+    }
+
+    private static void ReadBillSettings(ref PacketReader r, Map map, Bill? bill)
+    {
+        int n = r.ReadCount(256, 2);
+        List<FieldInfo> fields = bill == null ? new List<FieldInfo>() : BillFields(bill.GetType());
+        for (int i = 0; i < n; i++)
+        {
+            string name = r.ReadString();
+            object? value = Read(ref r, map);
+            FieldInfo? f = fields.FirstOrDefault(x => x.Name == name);
+            if (bill != null && f != null && (value == null ? !f.FieldType.IsValueType : f.FieldType.IsInstanceOfType(value)))
+            {
+                f.SetValue(bill, value);
+            }
+        }
+        bool hasFilter = r.ReadBool();
+        int m = r.ReadCount(100000, 2);
+        List<ThingDef> allowed = new List<ThingDef>();
+        for (int i = 0; i < m; i++)
+        {
+            ThingDef? d = DefDatabase<ThingDef>.GetNamedSilentFail(r.ReadString());
+            if (d != null)
+            {
+                allowed.Add(d);
+            }
+        }
+        if (bill?.ingredientFilter != null && hasFilter)
+        {
+            bill.ingredientFilter.SetDisallowAll();
+            foreach (ThingDef d in allowed)
+            {
+                bill.ingredientFilter.SetAllow(d, true);
+            }
+        }
+    }
+
     public static bool Supports(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
@@ -269,7 +346,9 @@ public static class ValueCodec
                 string defName = r.ReadString();
                 Precept_ThingStyle? precept = FindPrecept(r.ReadInt32()) as Precept_ThingStyle;
                 RecipeDef? recipe = type == null ? null : GenDefDatabase.GetDef(type, defName, false) as RecipeDef;
-                return recipe == null ? null : BillUtility.MakeNewBill(recipe, precept);
+                Bill? made = recipe == null ? null : BillUtility.MakeNewBill(recipe, precept);
+                ReadBillSettings(ref r, map, made);
+                return made;
             }
             case KResearchManager:
                 return Find.ResearchManager;
@@ -414,6 +493,7 @@ public static class ValueCodec
                     w.WriteString(bill.recipe.GetType().FullName ?? "");
                     w.WriteString(bill.recipe.defName ?? "");
                     w.WriteInt32(bill.precept != null ? bill.precept.Id : -1);
+                    WriteBillSettings(w, bill);
                     return true;
                 }
                 if (!(bill.billStack.billGiver is Thing billOwner))
