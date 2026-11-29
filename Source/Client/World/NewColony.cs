@@ -149,6 +149,7 @@ public static class ColonyChoice
         }
         if (colonies.HasChosen(me) || _choiceSent)
         {
+            RWMLWC.Client.SessionView.ModNotifications.Remove("colony");
             return;
         }
         string? auto = AutoChoice();
@@ -175,10 +176,11 @@ public static class ColonyChoice
             }
             return;
         }
-        if (!_shown && !Find.WindowStack.IsOpen<Dialog_ColonyChoice>())
+        // Пока выбор не сделан, он ждёт за кнопкой уведомлений (закрытое окно снова встаёт туда, а не открывается само).
+        if (!Find.WindowStack.IsOpen<Dialog_ColonyChoice>() && !RWMLWC.Client.SessionView.ModNotifications.Has("colony"))
         {
             _shown = true;
-            Find.WindowStack.Add(new Dialog_ColonyChoice());
+            RWMLWC.Client.SessionView.ModNotifications.Post("colony", "Ваша колония: присоединиться или основать свою", () => new Dialog_ColonyChoice());
         }
     }
 
@@ -230,9 +232,9 @@ public static class ColonyChoice
 }
 
 /// <summary>Окно выбора: колонии с владельцами — «Присоединиться», внизу — «Основать свою колонию».</summary>
-public sealed class Dialog_ColonyChoice : Window
+public sealed class Dialog_ColonyChoice : RWMLWC.Client.SessionView.ModWindow
 {
-    public override Vector2 InitialSize => new Vector2(520f, 420f);
+    public override Vector2 InitialSize => new Vector2(460f, 420f);
 
     public Dialog_ColonyChoice()
     {
@@ -246,12 +248,13 @@ public sealed class Dialog_ColonyChoice : Window
     {
         ColoniesComponent? colonies = Colonies.Component;
         Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width, 34f), "Ваша колония");
+        Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width - 24f, 30f), "Ваша колония");
         Text.Font = GameFont.Small;
-        float y = inRect.y + 40f;
-        Widgets.Label(new Rect(inRect.x, y, inRect.width, 44f),
-            "Присоединитесь к колонии другого игрока соавтором или основайте свою: новая группа колонистов, как в начале игры, на выбранной клетке карты мира.");
-        y += 52f;
+        float y = inRect.y + 34f;
+        const string intro = "Присоединитесь к колонии другого игрока соавтором или основайте свою: новая группа колонистов, как в начале игры, на выбранной клетке карты мира.";
+        float introH = Text.CalcHeight(intro, inRect.width);
+        Widgets.Label(new Rect(inRect.x, y, inRect.width, introH), intro);
+        y += introH + 8f;
         if (colonies != null)
         {
             foreach ((Settlement settlement, int owner) in colonies.OwnedColonies())
@@ -267,7 +270,9 @@ public sealed class Dialog_ColonyChoice : Window
                 y += 36f;
             }
         }
-        if (Widgets.ButtonText(new Rect(inRect.x, inRect.yMax - 36f, 240f, 34f), "Основать свою колонию"))
+        y += 6f;
+        FitHeight(y + 32f);
+        if (Widgets.ButtonText(new Rect(inRect.x, y, 240f, 32f), "Основать свою колонию"))
         {
             Close();
             ColonyChoice.MarkSent();

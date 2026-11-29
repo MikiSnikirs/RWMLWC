@@ -205,14 +205,14 @@ public static class Rentals
 }
 
 /// <summary>Окно аренды — только у того, кто нажал кнопку: кому и на сколько; свои одолженные пешки с «Отозвать».</summary>
-public sealed class Dialog_Lend : Window
+public sealed class Dialog_Lend : RWMLWC.Client.SessionView.ModWindow
 {
     private readonly Pawn _pawn;
     private int _borrower;
     private int _days = 3;
     private Vector2 _scroll;
 
-    public override Vector2 InitialSize => new Vector2(460f, 440f);
+    public override Vector2 InitialSize => new Vector2(420f, 380f);
 
     public Dialog_Lend(Pawn pawn)
     {

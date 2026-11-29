@@ -151,7 +151,7 @@ internal static class SteamInvite
 }
 
 /// <summary>Окно «идёт подключение» из главного меню: что происходит и «Отменить».</summary>
-public class Dialog_Connecting : Window
+public class Dialog_Connecting : RWMLWC.Client.SessionView.ModWindow
 {
     public override Vector2 InitialSize => new Vector2(440f, 200f);
 

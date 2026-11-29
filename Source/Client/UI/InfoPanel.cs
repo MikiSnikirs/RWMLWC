@@ -39,7 +39,7 @@ internal static class InfoPanel
         public string Tip { get; }
     }
 
-    private const float TabW = 22f, TabH = 96f, PanelW = 340f, RowH = 22f, LabelW = 150f;
+    private const float TabW = 14f, TabH = 56f, PanelW = 300f, RowH = 20f, LabelW = 128f, BellSize = 20f;
 
     /// <summary>По умолчанию закреплено то, что показывала прежняя строка состояния.</summary>
     private static readonly string[] DefaultPinned = { "me", "online", "ping", "chat", "alarm" };
@@ -79,6 +79,7 @@ internal static class InfoPanel
     private static Vector2 _grab;
     private static Vector2 _scroll;
     private static KeyBindingDef? _key;
+    private static bool _opacityDirty;
 
     private static string PathOnDisk => System.IO.Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "ui.txt");
 
@@ -86,6 +87,7 @@ internal static class InfoPanel
     {
         if (SessionUi.StatusLine().Length == 0)
         {
+            ModNotifications.Clear(); // уведомления — только этой сессии
             return; // только в сетевой игре
         }
         Load();
@@ -104,6 +106,44 @@ internal static class InfoPanel
         }
         DrawPinnedBlock();
         DrawTabAndPanel();
+        UiSelfTest();
+    }
+
+    private static float _sessionSeenAt = -1f;
+    private static bool _uiTestDone;
+    private static bool _uiTestPosted;
+
+    /// <summary>Автопрогон (uitest=1): через 30 с сессии открыть первое уведомление, а если их нет — окно сессии (для снимков).</summary>
+    private static void UiSelfTest()
+    {
+        if (_uiTestDone || Event.current.type != EventType.Repaint || !RWMLWC.Client.World.CaravanSelfTest.ArmKey("uitest=1"))
+        {
+            return;
+        }
+        if (_sessionSeenAt < 0f)
+        {
+            _sessionSeenAt = Time.realtimeSinceStartup;
+        }
+        if (!_uiTestPosted && Time.realtimeSinceStartup - _sessionSeenAt > 3f)
+        {
+            _uiTestPosted = true;
+            ModNotifications.Post("uitest", "Тестовое уведомление RWMLWC", () => new Dialog_ModMessage("Тестовое уведомление", "Так выглядит окно уведомления RWMLWC: полупрозрачный фон, высота по содержимому."));
+        }
+        if (Time.realtimeSinceStartup - _sessionSeenAt < 30f)
+        {
+            return;
+        }
+        _uiTestDone = true;
+        if (ModNotifications.All.Count > 0)
+        {
+            TestAutomation.Note("uitest: open notification " + ModNotifications.All[0].Title);
+            ModNotifications.OpenEntry(ModNotifications.All[0]);
+        }
+        else
+        {
+            TestAutomation.Note("uitest: open session window");
+            Find.WindowStack.Add(new Dialog_Session());
+        }
     }
 
     private static void Toggle()
@@ -129,31 +169,50 @@ internal static class InfoPanel
             }
             if (item.Group != lastGroup)
             {
-                rows.Add((item.Group, null, 26f));
+                rows.Add((item.Group, null, 22f));
                 lastGroup = item.Group;
             }
-            float h = Mathf.Max(RowH, Text.CalcHeight(value, PanelW - 16f - 28f - LabelW - 16f) + 2f);
+            float h = Mathf.Max(RowH, Text.CalcHeight(value, PanelW - 12f - 24f - LabelW - 16f));
             rows.Add((null, item, h));
         }
         float contentH = rows.Sum(r => r.height) + 8f;
-        float panelH = Mathf.Min(contentH + 44f, UI.screenHeight - top - 80f);
+        float panelH = Mathf.Min(contentH + 36f + 26f, UI.screenHeight - top - 80f);
         Rect panel = new Rect(0f, top, PanelW, panelH);
         Rect tab = new Rect(_open ? PanelW : 0f, top, TabW, TabH);
 
         if (_open)
         {
-            Widgets.DrawWindowBackground(panel);
-            Rect inner = panel.ContractedBy(8f);
-            Text.Font = GameFont.Medium;
-            Widgets.Label(new Rect(inner.x, inner.y, inner.width, 30f), "RWMLWC");
+            ModStyle.DrawBackground(panel);
+            Rect inner = panel.ContractedBy(6f);
+            Text.Font = GameFont.Small;
+            Widgets.Label(new Rect(inner.x, inner.y, inner.width, 24f), "RWMLWC");
             Text.Font = GameFont.Tiny;
             GUI.color = Color.gray;
             Text.Anchor = TextAnchor.UpperRight;
-            Widgets.Label(new Rect(inner.x, inner.y + 6f, inner.width, 20f), "флажок — закрепить");
+            Widgets.Label(new Rect(inner.x, inner.y + 4f, inner.width, 20f), "флажок — закрепить");
             Text.Anchor = TextAnchor.UpperLeft;
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
-            Rect outer = new Rect(inner.x, inner.y + 32f, inner.width, inner.height - 32f);
+            // Внизу — прозрачность фона (панель, блок закреплённого и окна мода).
+            Rect opacityRow = new Rect(inner.x, inner.yMax - 22f, inner.width, 22f);
+            Text.Font = GameFont.Tiny;
+            Widgets.Label(new Rect(opacityRow.x, opacityRow.y + 3f, 90f, 20f), "Фон: " + Mathf.RoundToInt(ModStyle.Opacity * 100f) + "%");
+            Text.Font = GameFont.Small;
+            Rect sliderRect = new Rect(opacityRow.x + 92f, opacityRow.y + 6f, opacityRow.width - 96f, 12f);
+            float slid = Widgets.HorizontalSlider(sliderRect, ModStyle.Opacity, 0.2f, 1f, roundTo: 0.05f);
+            // Только когда ползунок тянут: сам по себе он возвращает чуть другое значение (0.60 → 0.62).
+            if ((_opacityDirty || Mouse.IsOver(sliderRect)) && UnityEngine.Input.GetMouseButton(0) && Mathf.Abs(slid - ModStyle.Opacity) > 0.001f)
+            {
+                ModStyle.Opacity = slid;
+                _opacityDirty = true;
+            }
+            if (_opacityDirty && !UnityEngine.Input.GetMouseButton(0))
+            {
+                _opacityDirty = false;
+                Save();
+            }
+            TooltipHandler.TipRegion(opacityRow, "Непрозрачность фона панели, блока закреплённого и окон RWMLWC.");
+            Rect outer = new Rect(inner.x, inner.y + 26f, inner.width, inner.height - 26f - 26f);
             Rect view = new Rect(0f, 0f, outer.width - 16f, contentH);
             Widgets.BeginScrollView(outer, ref _scroll, view);
             float y = 0f;
@@ -162,9 +221,12 @@ internal static class InfoPanel
                 if (group != null)
                 {
                     GUI.color = new Color(0.75f, 0.85f, 1f);
-                    Widgets.Label(new Rect(0f, y + 4f, view.width, 22f), group);
+                    Text.Font = GameFont.Tiny;
+                    Widgets.Label(new Rect(0f, y + 5f, view.width, 18f), group.ToUpperInvariant());
+                    Text.Font = GameFont.Small;
+                    GUI.color = new Color(1f, 1f, 1f, 0.25f);
+                    Widgets.DrawLineHorizontal(0f, y + 20f, view.width);
                     GUI.color = Color.white;
-                    Widgets.DrawLineHorizontal(0f, y + 24f, view.width);
                 }
                 else if (item != null)
                 {
@@ -176,21 +238,23 @@ internal static class InfoPanel
                     bool pinned = Pinned.Contains(item.Id);
                     bool was = pinned;
                     // Незакреплённое — пустая рамка, а не красный крестик (это не ошибка, просто не закреплено).
-                    Rect box = new Rect(0f, y + 1f, 20f, 20f);
+                    Rect box = new Rect(0f, y + 1f, 18f, 18f);
                     if (!pinned)
                     {
                         GUI.color = new Color(1f, 1f, 1f, 0.35f);
                         Widgets.DrawBox(box.ContractedBy(2f));
                         GUI.color = Color.white;
                     }
-                    Widgets.Checkbox(box.position, ref pinned, 20f, texUnchecked: BaseContent.ClearTex);
+                    Widgets.Checkbox(box.position, ref pinned, 18f, texUnchecked: BaseContent.ClearTex);
                     if (pinned != was)
                     {
                         if (pinned) Pinned.Add(item.Id); else Pinned.Remove(item.Id);
                         Save();
                     }
-                    Widgets.Label(new Rect(28f, y + 1f, LabelW, height), item.Label);
-                    Widgets.Label(new Rect(28f + LabelW, y + 1f, view.width - 28f - LabelW, height), SafeValue(item) ?? "");
+                    GUI.color = new Color(1f, 1f, 1f, 0.75f);
+                    Widgets.Label(new Rect(24f, y, LabelW, height), item.Label);
+                    GUI.color = Color.white;
+                    Widgets.Label(new Rect(24f + LabelW, y, view.width - 24f - LabelW, height), SafeValue(item) ?? "");
                     TooltipHandler.TipRegion(row, item.Tip + (pinned ? "\n\nЗакреплено: видно и при закрытой панели." : "\n\nФлажок слева — закрепить."));
                 }
                 y += height;
@@ -198,16 +262,17 @@ internal static class InfoPanel
             Widgets.EndScrollView();
         }
 
-        Widgets.DrawWindowBackground(tab);
-        if (Mouse.IsOver(tab))
-        {
-            Widgets.DrawHighlight(tab);
-        }
-        Text.Font = GameFont.Tiny;
-        Text.Anchor = TextAnchor.MiddleCenter;
-        Widgets.Label(tab, _open ? "◀" : "И\nн\nф\nо\n▶");
-        Text.Anchor = TextAnchor.UpperLeft;
+        // Язычок: узкий и полупрозрачный, ярче под мышью.
+        bool hot = Mouse.IsOver(tab) || _open;
+        Widgets.DrawBoxSolid(tab, new Color(0.07f, 0.08f, 0.09f, hot ? 0.85f : 0.3f));
+        GUI.color = new Color(1f, 1f, 1f, hot ? 0.9f : 0.4f);
         Text.Font = GameFont.Small;
+        Text.Anchor = TextAnchor.MiddleCenter;
+        Widgets.Label(tab, _open ? "‹" : "›");
+        Text.Anchor = TextAnchor.UpperLeft;
+        GUI.color = Color.white;
+        Rect bell = new Rect(tab.x, tab.yMax + 4f, BellSize, BellSize);
+        DrawNotificationButton(bell);
         string keyText = _key != null ? " (" + _key.MainKeyLabel + ")" : "";
         TooltipHandler.TipRegion(tab, (_open ? "Закрыть панель RWMLWC" : "Открыть панель RWMLWC: вся информация сетевой игры") + keyText);
         if (Widgets.ButtonInvisible(tab))
@@ -216,9 +281,54 @@ internal static class InfoPanel
         }
         // Щелчки и колесо над панелью не уходят в карту.
         Event e = Event.current;
-        if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && (Mouse.IsOver(tab) || _open && Mouse.IsOver(panel)))
+        if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && (Mouse.IsOver(tab) || ModNotifications.All.Count > 0 && Mouse.IsOver(bell) || _open && Mouse.IsOver(panel)))
         {
             e.Use();
+        }
+    }
+
+    // ---------- уведомления ----------
+
+    /// <summary>Кнопка уведомлений под язычком: горит, пока есть непросмотренные; щелчок — открыть окно.</summary>
+    private static void DrawNotificationButton(Rect r)
+    {
+        IReadOnlyList<ModNotifications.Entry> all = ModNotifications.All;
+        if (all.Count == 0)
+        {
+            return;
+        }
+        int unseen = ModNotifications.Unseen;
+        if (unseen > 0)
+        {
+            float pulse = 0.55f + 0.45f * Mathf.PingPong(Time.realtimeSinceStartup * 1.6f, 1f);
+            Widgets.DrawBoxSolid(r, new Color(0.95f, 0.65f, 0.15f, pulse));
+        }
+        else
+        {
+            Widgets.DrawBoxSolid(r, new Color(0.07f, 0.08f, 0.09f, Mouse.IsOver(r) ? 0.85f : 0.4f));
+        }
+        if (Mouse.IsOver(r))
+        {
+            Widgets.DrawHighlight(r);
+        }
+        Text.Font = GameFont.Tiny;
+        Text.Anchor = TextAnchor.MiddleCenter;
+        GUI.color = unseen > 0 ? Color.black : new Color(1f, 1f, 1f, 0.7f);
+        Widgets.Label(r, all.Count.ToString(CultureInfo.InvariantCulture));
+        GUI.color = Color.white;
+        Text.Anchor = TextAnchor.UpperLeft;
+        Text.Font = GameFont.Small;
+        TooltipHandler.TipRegion(r, "Уведомления RWMLWC — щелчок, чтобы открыть:\n" + string.Join("\n", all.Select(n => "• " + n.Title)));
+        if (Widgets.ButtonInvisible(r))
+        {
+            if (all.Count == 1)
+            {
+                ModNotifications.OpenEntry(all[0]);
+            }
+            else
+            {
+                Find.WindowStack.Add(new FloatMenu(all.ToList().Select(n => new FloatMenuOption(n.Title, () => ModNotifications.OpenEntry(n))).ToList()));
+            }
         }
     }
 
@@ -274,7 +384,7 @@ internal static class InfoPanel
             e.Use();
         }
 
-        Widgets.DrawBoxSolid(r, new Color(0f, 0f, 0f, _dragging ? 0.7f : 0.45f));
+        Widgets.DrawBoxSolid(r, new Color(0.07f, 0.08f, 0.09f, _dragging ? Mathf.Min(1f, ModStyle.Opacity + 0.2f) : ModStyle.Opacity * 0.75f));
         if (Mouse.IsOver(r))
         {
             Widgets.DrawHighlight(r);
@@ -434,6 +544,7 @@ internal static class InfoPanel
                 "# Удалите файл, чтобы вернуть всё по умолчанию.",
                 "info_pinned = " + string.Join(",", Items.Where(i => Pinned.Contains(i.Id)).Select(i => i.Id)),
                 "info_open = " + (_open ? "1" : "0"),
+                "ui_opacity = " + ModStyle.Opacity.ToString("0.00", CultureInfo.InvariantCulture),
             };
             if (_blockLeft.HasValue)
             {

@@ -245,7 +245,7 @@ public static class PlayerTrade
 }
 
 /// <summary>Окно предложения обмена — у игрока, чей гость стоит в чужой колонии.</summary>
-public sealed class Dialog_PlayerTrade : Window
+public sealed class Dialog_PlayerTrade : RWMLWC.Client.SessionView.ModWindow
 {
     private readonly Pawn _guest;
     private readonly Dictionary<int, int> _give = new Dictionary<int, int>();
@@ -314,11 +314,11 @@ public sealed class Dialog_PlayerTrade : Window
 }
 
 /// <summary>Окно предложений — у владельца и соавторов колонии, где гостит пешка.</summary>
-public sealed class Dialog_TradeOffers : Window
+public sealed class Dialog_TradeOffers : RWMLWC.Client.SessionView.ModWindow
 {
     private readonly Map _map;
 
-    public override UnityEngine.Vector2 InitialSize => new UnityEngine.Vector2(640f, 420f);
+    public override UnityEngine.Vector2 InitialSize => new UnityEngine.Vector2(560f, 420f);
 
     public Dialog_TradeOffers(Map map)
     {
@@ -359,7 +359,9 @@ public sealed class Dialog_TradeOffers : Window
         if (y == inRect.y + 40f)
         {
             Widgets.Label(new UnityEngine.Rect(inRect.x, y, inRect.width, 24f), "Предложений нет.");
+            y += 24f;
         }
+        FitHeight(y);
     }
 }
 

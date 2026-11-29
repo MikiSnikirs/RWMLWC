@@ -102,7 +102,7 @@ public static class Reconnect
 }
 
 /// <summary>Окно «Связь с сессией потеряна».</summary>
-public class Dialog_Reconnect : Window
+public class Dialog_Reconnect : RWMLWC.Client.SessionView.ModWindow
 {
     private bool _started;
 

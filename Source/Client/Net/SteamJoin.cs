@@ -85,7 +85,7 @@ public static class SteamJoin
 /// Окно «Подключиться по SteamID». Из главного меню мир приходит от хоста снимком (T-045);
 /// из загруженной игры — у обоих должен быть тот же сейв.
 /// </summary>
-public class Dialog_SteamJoin : Window
+public class Dialog_SteamJoin : RWMLWC.Client.SessionView.ModWindow
 {
     private string _input = "";
     private bool _started;
