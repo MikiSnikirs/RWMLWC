@@ -14,7 +14,7 @@ namespace RWMLWC.Client.SessionView;
 
 /// <summary>
 /// Панель RWMLWC слева: вся информация мода в сетевой игре (производительность, сессия, игроки, синхронизация,
-/// карты). Открывается кнопкой в ряду справа внизу или клавишей (KeyBindingDef RWMLWC_ToggleInfoPanel, по умолчанию F9).
+/// карты). Открывается кнопкой в ряду справа внизу или клавишей (KeyBindingDef RWMLWC_ToggleInfoPanel, по умолчанию \\).
 /// Каждый пункт можно закрепить флажком: закреплённые видны блоком и при закрытой панели; блок перетаскивается
 /// мышью. Что закреплено, где блок и открыта ли панель — личная настройка в RWMLWC/ui.txt (не сейв).
 /// </summary>
@@ -94,6 +94,7 @@ internal static class InfoPanel
         if (Event.current.type == EventType.Repaint)
         {
             Perf.Frame();
+            BlurBackdrop.Frame();
         }
         _key ??= DefDatabase<KeyBindingDef>.GetNamedSilentFail("RWMLWC_ToggleInfoPanel");
         // Явно по коду клавиши: у KeyDownEvent при неназначенной клавише (None) срабатывает любое нажатие с keyCode None
@@ -109,6 +110,50 @@ internal static class InfoPanel
         DrawNotificationBell();
         UiSelfTest();
         RatingsSelfTest();
+        BlurSelfTest();
+    }
+
+    private static float _blurAt = -1f;
+    private static int _blurFrames;
+    private static float _blurFpsSum;
+    private static int _blurPhase;
+
+    /// <summary>
+    /// Замер размытия (blurtest=1): открыты панель и окно сессии; 20 с без размытия, 20 с с размытием — средние
+    /// FPS и время тика в журнал. Затем снимок экрана (для глаз).
+    /// </summary>
+    private static void BlurSelfTest()
+    {
+        if (_blurPhase >= 3 || Event.current.type != EventType.Repaint || !RWMLWC.Client.World.CaravanSelfTest.ArmKey("blurtest=1"))
+        {
+            return;
+        }
+        float now = Time.realtimeSinceStartup;
+        if (_blurAt < 0f)
+        {
+            _blurAt = now;
+            if (!_open) Toggle();
+            Find.WindowStack.Add(new Dialog_Session());
+            ModStyle.Blur = false;
+            return;
+        }
+        if (now - _blurAt < 5f)
+        {
+            return; // прогрев
+        }
+        _blurFrames++;
+        _blurFpsSum += Perf.Fps;
+        if (now - _blurAt >= 25f && _blurPhase == 0)
+        {
+            TestAutomation.Note($"blurtest: blur OFF avg fps {(_blurFpsSum / _blurFrames):0.0}, tick {Perf.TickMs:0.00} ms");
+            _blurPhase = 1; _blurFrames = 0; _blurFpsSum = 0; ModStyle.Blur = true; _blurAt = now - 5f;
+        }
+        else if (now - _blurAt >= 25f && _blurPhase == 1)
+        {
+            TestAutomation.Note($"blurtest: blur ON avg fps {(_blurFpsSum / _blurFrames):0.0}, tick {Perf.TickMs:0.00} ms");
+            _blurPhase = 2;
+            TestAutomation.Note("blurtest: done");
+        }
     }
 
     private static float _ratingsAt = -1f;
@@ -259,8 +304,18 @@ internal static class InfoPanel
         Rect opacityRow = new Rect(inner.x, inner.yMax - 22f, inner.width, 22f);
         Text.Font = GameFont.Tiny;
         Widgets.Label(new Rect(opacityRow.x, opacityRow.y + 3f, 90f, 20f), "Фон: " + Mathf.RoundToInt(ModStyle.Opacity * 100f) + "%");
+        // Размытие под фоном — флажок справа от ползунка.
+        Rect blurRect = new Rect(opacityRow.xMax - 96f, opacityRow.y + 1f, 96f, 20f);
+        bool blur = ModStyle.Blur;
+        Widgets.CheckboxLabeled(blurRect, "Размытие", ref blur, placeCheckboxNearText: true);
         Text.Font = GameFont.Small;
-        Rect sliderRect = new Rect(opacityRow.x + 92f, opacityRow.y + 6f, opacityRow.width - 96f, 12f);
+        if (blur != ModStyle.Blur)
+        {
+            ModStyle.Blur = blur;
+            Save();
+        }
+        TooltipHandler.TipRegion(blurRect, "Размывать карту под фоном панели и окон RWMLWC. Цена — ещё одна отрисовка карты в маленькую текстуру, пока окно открыто.");
+        Rect sliderRect = new Rect(opacityRow.x + 92f, opacityRow.y + 6f, opacityRow.width - 96f - 100f, 12f);
         float slid = Widgets.HorizontalSlider(sliderRect, ModStyle.Opacity, 0.2f, 1f, roundTo: 0.05f);
         // Только когда ползунок тянут: сам по себе он возвращает чуть другое значение (0.60 → 0.62).
         if ((_opacityDirty || Mouse.IsOver(sliderRect)) && UnityEngine.Input.GetMouseButton(0) && Mathf.Abs(slid - ModStyle.Opacity) > 0.001f)
@@ -648,6 +703,7 @@ internal static class InfoPanel
                 "info_pinned = " + string.Join(",", Items.Where(i => Pinned.Contains(i.Id)).Select(i => i.Id)),
                 "info_open = " + (_open ? "1" : "0"),
                 "ui_opacity = " + ModStyle.Opacity.ToString("0.00", CultureInfo.InvariantCulture),
+                "ui_blur = " + (ModStyle.Blur ? "1" : "0"),
             };
             if (_blockLeft.HasValue)
             {
