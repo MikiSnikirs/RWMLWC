@@ -95,6 +95,16 @@ public sealed class Dialog_ModRatings : ModWindow
     private Vector2 scroll;
     private int filter = -1;
 
+    // Список, отбор и высоты строк считаются один раз (и при смене фильтра или ширины), а не на каждом событии
+    // интерфейса: со сборкой в сотни модов окно иначе тормозило.
+    private readonly List<(ModMetaData mod, ModRatings.Entry e)> rated;
+    private readonly int[] countByLevel = new int[6];
+    private readonly int primaryCount;
+    private List<(ModMetaData mod, ModRatings.Entry e)>? shownCache;
+    private List<float>? heightCache;
+    private int cacheFilter = int.MinValue;
+    private float cacheWidth = -1f;
+
     // Не больше экрана; фон плотный — окно справочное, поверх списка модов полупрозрачность мешает читать.
     public override Vector2 InitialSize => new Vector2(Mathf.Min(860f, UI.screenWidth - 40f), Mathf.Min(640f, UI.screenHeight - 40f));
 
@@ -107,13 +117,17 @@ public sealed class Dialog_ModRatings : ModWindow
         absorbInputAroundWindow = true;
         forcePause = true;
         draggable = true;
+        rated = ModsConfig.ActiveModsInLoadOrder.Where(m => !ModRatings.IsBase(m.PackageIdPlayerFacing.ToLowerInvariant()))
+            .Select(m => (mod: m, e: ModRatings.For(m.PackageIdPlayerFacing))).ToList();
+        foreach (var r in rated)
+        {
+            countByLevel[r.e.Level]++;
+        }
+        primaryCount = rated.Count(r => r.e.Primary);
     }
 
     public override void DoWindowContents(Rect inRect)
     {
-        List<ModMetaData> mods = ModsConfig.ActiveModsInLoadOrder.Where(m => !ModRatings.IsBase(m.PackageIdPlayerFacing.ToLowerInvariant())).ToList();
-        var rated = mods.Select(m => (mod: m, e: ModRatings.For(m.PackageIdPlayerFacing))).ToList();
-
         Text.Font = GameFont.Medium;
         Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width - 30f, 30f), "Совместимость включённых модов с RWMLWC");
         Text.Font = GameFont.Small;
@@ -123,7 +137,7 @@ public sealed class Dialog_ModRatings : ModWindow
         float bx = inRect.x;
         for (int l = 5; l >= 0; l--)
         {
-            int count = rated.Count(r => r.e.Level == l);
+            int count = countByLevel[l];
             string label = $"{l} — {ModRatings.LevelNames[l]} ({count})";
             float w = Text.CalcSize(label).x + 30f;
             if (bx + w > inRect.xMax)
@@ -149,33 +163,44 @@ public sealed class Dialog_ModRatings : ModWindow
             bx += w + 6f;
         }
         y += 28f;
-        int primary = rated.Count(r => r.e.Primary);
+        int primary = primaryCount;
         Text.Font = GameFont.Tiny;
         GUI.color = new Color(1f, 1f, 1f, 0.75f);
         Widgets.Label(new Rect(inRect.x, y, inRect.width, 34f),
-            $"Включено модов: {mods.Count}. Первичную проверку прошли {primary} (✓ — загружался в сессии двух игроков без расхождений). " +
+            $"Включено модов: {rated.Count}. Первичную проверку прошли {primary} (✓ — загружался в сессии двух игроков без расхождений). " +
             "Уровень 1–5 — по проверке механик мода (журнал агента B). Щелчок по уровню — фильтр.");
         GUI.color = Color.white;
         Text.Font = GameFont.Small;
         y += 36f;
 
-        var shown = rated.Where(r => filter < 0 || r.e.Level == filter)
-            .OrderByDescending(r => r.e.Level).ThenByDescending(r => r.e.Primary).ThenBy(r => r.mod.Name).ToList();
         Rect outRect = new Rect(inRect.x, y, inRect.width, inRect.yMax - y);
         float rowW = outRect.width - 16f;
         float noteW = rowW - 300f - 60f;
-        float h = 0f;
-        foreach (var r in shown)
+        if (shownCache == null || heightCache == null || cacheFilter != filter || Mathf.Abs(cacheWidth - noteW) > 0.5f)
         {
-            h += Mathf.Max(24f, Text.CalcHeight(r.e.Note, noteW) + 4f);
+            cacheFilter = filter;
+            cacheWidth = noteW;
+            shownCache = rated.Where(r => filter < 0 || r.e.Level == filter)
+                .OrderByDescending(r => r.e.Level).ThenByDescending(r => r.e.Primary).ThenBy(r => r.mod.Name).ToList();
+            heightCache = shownCache.Select(r => Mathf.Max(24f, Text.CalcHeight(r.e.Note, noteW) + 4f)).ToList();
         }
+        var shown = shownCache;
+        float h = heightCache.Sum();
         Rect view = new Rect(0f, 0f, rowW, h);
         Widgets.BeginScrollView(outRect, ref scroll, view);
         float cy = 0f;
         int i = 0;
-        foreach (var r in shown)
+        for (int k = 0; k < shown.Count; k++)
         {
-            float rh = Mathf.Max(24f, Text.CalcHeight(r.e.Note, noteW) + 4f);
+            var r = shown[k];
+            float rh = heightCache[k];
+            // Рисуются только видимые строки.
+            if (cy + rh < scroll.y || cy > scroll.y + outRect.height)
+            {
+                cy += rh;
+                i++;
+                continue;
+            }
             Rect row = new Rect(0f, cy, rowW, rh);
             if (i++ % 2 == 0)
             {

@@ -255,6 +255,27 @@ internal static class InfoPanel
 
     internal static bool IsOpen => _open;
 
+    // Значения панели пересчитываются не чаще 4 раз в секунду: панель рисуется на каждом событии интерфейса
+    // (несколько раз за кадр), а часть значений — LINQ по игрокам и картам.
+    private static readonly Dictionary<string, string?> valueCache = new Dictionary<string, string?>();
+    private static float valueCacheAt = -1f;
+
+    private static string? CachedValue(Item item)
+    {
+        float now = Time.realtimeSinceStartup;
+        if (now - valueCacheAt > 0.25f)
+        {
+            valueCache.Clear();
+            valueCacheAt = now;
+        }
+        if (!valueCache.TryGetValue(item.Id, out string? v))
+        {
+            v = SafeValue(item);
+            valueCache[item.Id] = v;
+        }
+        return v;
+    }
+
     private static void DrawPanel()
     {
         if (!_open)
@@ -266,7 +287,7 @@ internal static class InfoPanel
         string? lastGroup = null;
         foreach (Item item in Items)
         {
-            string? value = SafeValue(item);
+            string? value = CachedValue(item);
             if (value == null)
             {
                 continue;
@@ -372,7 +393,7 @@ internal static class InfoPanel
                 GUI.color = new Color(1f, 1f, 1f, 0.75f);
                 Widgets.Label(new Rect(24f, y, LabelW, height), item.Label);
                 GUI.color = Color.white;
-                Widgets.Label(new Rect(24f + LabelW, y, view.width - 24f - LabelW, height), SafeValue(item) ?? "");
+                Widgets.Label(new Rect(24f + LabelW, y, view.width - 24f - LabelW, height), CachedValue(item) ?? "");
                 TooltipHandler.TipRegion(row, item.Tip + (pinned ? "\n\nЗакреплено: видно и при закрытой панели." : "\n\nФлажок слева — закрепить."));
             }
             y += height;
@@ -501,7 +522,7 @@ internal static class InfoPanel
             {
                 continue;
             }
-            string? value = SafeValue(item);
+            string? value = CachedValue(item);
             if (value != null)
             {
                 lines.Add(value.Contains("\n") ? item.Label + ":\n  " + value.Replace("\n", "\n  ") : item.Label + ": " + value);
