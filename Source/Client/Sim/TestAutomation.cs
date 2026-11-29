@@ -476,7 +476,7 @@ public static class TestAutomation
                 }
             }
         }
-        if (cfg.issuer && cfg.scenario == "tabs")
+        if (cfg.issuer && (cfg.scenario == "tabs" || cfg.scenario == "players"))
         {
             // T-023, ч. 2: в тестовом сейве нет верстака и склада — ставим их обычной разметкой (у места для крафта
             // время постройки 0, игра ставит его сразу). Шаги со счётом и складом ждут, пока они появятся у этого клиента.
@@ -557,6 +557,20 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 2000, "ui: info card", UiInfoCard));
             sessionSteps.Enqueue((startTick + 2300, "ui: select item", UiSelectItem));
             sessionSteps.Enqueue((startTick + 2600, "ui: close all", UiCloseAll));
+        }
+        if (cfg.issuer && cfg.scenario == "players")
+        {
+            // «Как играют люди»: после вкладок (станок, счёт, работы, расписание, зоны, исследования, склад) —
+            // призыв, ход, атака, отзыв, приказ через меню, обозначения, счёт «повторять всегда», принять задание.
+            sessionSteps.Enqueue((startTick + 1300, "players: draft", GizmoDraft));
+            sessionSteps.Enqueue((startTick + 1400, "players: move", RightClickMove));
+            sessionSteps.Enqueue((startTick + 1500, "players: attack", GizmoAttack));
+            sessionSteps.Enqueue((startTick + 1700, "players: undraft", GizmoDraft));
+            sessionSteps.Enqueue((startTick + 1800, "players: item order", RightClickItem));
+            sessionSteps.Enqueue((startTick + 1850, "players: menu option", GizmoMenuOption));
+            sessionSteps.Enqueue((startTick + 1900, "players: designate", ScenarioDesignate));
+            sessionSteps.Enqueue((startTick + 2000, "players: bill forever", PlayersBillForever));
+            sessionSteps.Enqueue((startTick + 2250, "players: accept quest", PlayersAcceptQuest));
         }
         if (cfg.issuer && cfg.scenario == "rightclick")
         {
@@ -924,6 +938,9 @@ public static class TestAutomation
                     break;
                 case "modwinclicks":
                     ModWinSpawn();
+                    break;
+                case "players":
+                    playersStart = Find.TickManager.TicksGame;
                     break;
                 case "modwindows":
                     ModMechSpawn();
@@ -1749,6 +1766,80 @@ public static class TestAutomation
     }
 
     /// <summary>У всех клиентов в тике: по 3 постройки каждого мода — одинаково (порядок по именам, клетки от центра).</summary>
+    // --- сценарий players: действия игроков ---
+
+    private static int playersStart = -1;
+    private static int playersQuestId = -1;
+
+    /// <summary>У всех в тике: предложение задания (как от рассказчика), чтобы автор принял его во вкладке заданий.</summary>
+    private static void PlayersMakeQuest()
+    {
+        Map map = Find.Maps[0];
+        // Задание, которое ждёт согласия (без autoAccept): игровые корни по имени, до первого «NotYetAccepted».
+        foreach (QuestScriptDef q in DefDatabase<QuestScriptDef>.AllDefsListForReading
+            .Where(d => d.IsRootAny && !d.autoAccept && d.modContentPack != null && d.modContentPack.IsOfficialMod).OrderBy(d => d.defName).Take(12))
+        {
+            try
+            {
+                RimWorld.QuestGen.Slate slate = new RimWorld.QuestGen.Slate();
+                slate.Set("points", StorytellerUtility.DefaultThreatPointsNow(map));
+                if (!q.CanRun(slate, map))
+                {
+                    continue;
+                }
+                Quest quest = QuestUtility.GenerateQuestAndMakeAvailable(q, slate);
+                Note($"players: quest {q.defName} offered: id {quest?.id}, state {quest?.State}");
+                if (quest != null && quest.State == QuestState.NotYetAccepted)
+                {
+                    playersQuestId = quest.id;
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Note($"players: quest {q.defName} FAILED: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        Note("players: no quest waiting for acceptance");
+    }
+
+    /// <summary>Только у автора: «Принять» во вкладке заданий — тот же метод окна, что вызывает кнопка.</summary>
+    private static void PlayersAcceptQuest()
+    {
+        Quest? quest = Find.QuestManager.QuestsListForReading.FirstOrDefault(q => q.id == playersQuestId);
+        if (quest == null)
+        {
+            Note("players: accept quest: no quest");
+            return;
+        }
+        MainTabWindow_Quests? tab = MainButtonDefOf.Quests.TabWindow as MainTabWindow_Quests;
+        System.Reflection.MethodInfo? accept = HarmonyLib.AccessTools.Method(typeof(MainTabWindow_Quests), "AcceptQuestByInterface");
+        System.Reflection.FieldInfo? selected = HarmonyLib.AccessTools.Field(typeof(MainTabWindow_Quests), "selected");
+        if (tab == null || accept == null || selected == null)
+        {
+            Note("players: accept quest: quests tab not found");
+            return;
+        }
+        selected.SetValue(tab, quest);
+        int before = LockstepClient.CommandsSent;
+        accept.Invoke(tab, new object?[] { null, quest.RequiresAccepter });
+        Note($"players: accept quest {quest.id} ({quest.root?.defName}), requiresAccepter={quest.RequiresAccepter}, sent={LockstepClient.CommandsSent - before}, local state now {quest.State}");
+    }
+
+    /// <summary>Только у автора: у последнего счёта станка «повторять всегда» (как в окне счёта).</summary>
+    private static void PlayersBillForever()
+    {
+        Building_WorkTable? table = FirstWorkTable();
+        if (table == null || table.billStack.Count == 0 || table.billStack[table.billStack.Count - 1] is not Bill_Production bill)
+        {
+            Note("players: bill forever: no bill");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        FieldWatch.RunWatched(bill, () => bill.repeatMode = BillRepeatModeDefOf.Forever);
+        Note($"players: bill {bill.recipe.defName} repeat {bill.repeatMode.defName}, sent={LockstepClient.CommandsSent - before}");
+    }
+
     // --- сценарий modwinclicks (T-054): нажатие внутри окна мода ---
 
     private static int modWinBasinId = -1;
@@ -2021,6 +2112,10 @@ public static class TestAutomation
     /// <summary>Каждый тик у всех клиентов (в контексте симуляции): раз в 300 тиков — новое снаряжение, призыв, враги.</summary>
     public static void SimTick()
     {
+        if (playersStart >= 0 && Find.TickManager.TicksGame == playersStart + 2100)
+        {
+            PlayersMakeQuest();
+        }
         if (modSitesStart >= 0)
         {
             try
@@ -3182,6 +3277,16 @@ public static class TestAutomation
         if (Current.Game == null)
         {
             return;
+        }
+        if (playersQuestId >= 0)
+        {
+            Quest? pq = Find.QuestManager.QuestsListForReading.FirstOrDefault(q => q.id == playersQuestId);
+            Note($"summary: players quest {playersQuestId} state={pq?.State.ToString() ?? "-"}");
+        }
+        Building_WorkTable? ptable = playersStart >= 0 ? FirstWorkTable() : null;
+        if (ptable != null)
+        {
+            Note($"summary: players bills [{string.Join(", ", ptable.billStack.Bills.OfType<Bill_Production>().Select(b => b.recipe.defName + ":" + b.repeatMode.defName + (b.suspended ? ":susp" : "")))}]");
         }
         if (modWinBasinId >= 0 && Find.Maps.Count > 0)
         {
