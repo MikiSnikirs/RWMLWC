@@ -752,6 +752,18 @@ public static class WorldCommands
         {
             target = other.Tile;
         }
+        // gravspace=1 (T-054): в космос — к астероиду на орбите (Odyssey), первому по номеру объекта без карты.
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("gravspace=1"))
+        {
+            MapParent? rock = Find.WorldObjects.AllWorldObjects.OfType<MapParent>()
+                .Where(o => !o.HasMap && o.def.defName.StartsWith("Asteroid", System.StringComparison.Ordinal)).OrderBy(o => o.ID).FirstOrDefault();
+            if (rock == null)
+            {
+                return "gravspace: no asteroid in the world";
+            }
+            target = rock.Tile;
+            TestAutomation.Note($"gravship test: space target {rock.def.defName} #{rock.ID} tile {target} layer {target.Layer?.Def?.defName}");
+        }
         engine.launchInfo ??= new LaunchInfo { quality = 1f };
         Find.GravshipController.InitiateTakeoff(engine, target);
         return $"launch requested to tile {target}, maps now {Find.Maps.Count}, gravship {(Current.Game.Gravship != null ? "in flight" : "none")}";

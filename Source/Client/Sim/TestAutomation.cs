@@ -2601,10 +2601,10 @@ public static class TestAutomation
         {
             enemy.SetRelationDirect(Faction.OfPlayer, FactionRelationKind.Hostile, false);
             ThingDef? gun = DefDatabase<ThingDef>.GetNamedSilentFail("Gun_AssaultRifle");
-            // Высадка в 15–25 клетках от защитников (у края карты бой за 2400 тиков не начинался — t101a).
+            // Высадка в 10–18 клетках от защитников (у края карты бой не начинался — t101a; в 15–25 часто тоже — t101d/j/l).
             List<Pawn> defenders = map.mapPawns.SpawnedPawnsInFaction(enemy).Where(p => !p.Dead && !p.Downed).OrderBy(p => p.thingIDNumber).ToList();
             IntVec3 center = defenders.Count > 0 ? defenders[0].Position : map.Center;
-            if (!CellFinder.TryFindRandomCellNear(center, map, 25, c => c.Standable(map) && !c.Fogged(map) && !c.Roofed(map) && c.DistanceTo(center) >= 15f
+            if (!CellFinder.TryFindRandomCellNear(center, map, 18, c => c.Standable(map) && !c.Fogged(map) && !c.Roofed(map) && c.DistanceTo(center) >= 10f
                     && map.reachability.CanReach(c, center, Verse.AI.PathEndMode.Touch, TraverseParms.For(TraverseMode.PassDoors)), out IntVec3 edge)
                 && !CellFinder.TryFindRandomEdgeCellWith(c => c.Standable(map), map, 0f, out edge))
             {
