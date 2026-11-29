@@ -687,6 +687,23 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 3100, "blueprints: reject", () => { if (IAmOwner()) BlueprintsDecide(BpMap(), 1, false); }));
             sessionSteps.Enqueue((startTick + 9000, "blueprints: state after approval", () => BlueprintsState(BpMap())));
         }
+        if (cfg.issuer && cfg.scenario == "growth")
+        {
+            sessionSteps.Enqueue((startTick + 300, "growth: open + choose", () =>
+            {
+                ChoiceLetter_GrowthMoment? letter = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_GrowthMoment>().FirstOrDefault();
+                if (letter == null) { Note("growth: no letter"); return; }
+                letter.OpenLetter(); // варианты (случайно, у каждого свои) и окно
+                SkillDef? skill = letter.passionChoices?.FirstOrDefault();
+                Trait? trait = letter.traitChoices?.FirstOrDefault();
+                int before = LockstepClient.CommandsSent;
+                // Как кнопка «OK» окна.
+                letter.MakeChoices(skill != null ? new List<SkillDef> { skill } : new List<SkillDef>(), trait!);
+                Find.WindowStack.TryRemove(typeof(Dialog_GrowthMomentChoices), doCloseSound: false);
+                Find.LetterStack.RemoveLetter(letter);
+                Note($"growth: chose {skill?.defName} + {trait?.def.defName}/{trait?.Degree}, sent={LockstepClient.CommandsSent - before}, letters now {Find.LetterStack.LettersListForReading.Count}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "surgery")
         {
             // Вкладка «Здоровье»: операции без части тела и с частью тела — как выбор в меню «Добавить счёт».
@@ -1094,6 +1111,20 @@ public static class TestAutomation
                 case "areas":
                 case "surgery":
                     break;
+                case "growth":
+                    {
+                        // Ребёнок 10 лет и письмо «момент роста» — у всех в тике (как день рождения в игре).
+                        Map m0 = Find.Maps[0];
+                        Pawn child = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, fixedBiologicalAge: 10f, fixedChronologicalAge: 10f, developmentalStages: DevelopmentalStage.Child));
+                        GenSpawn.Spawn(child, CellFinder.StandableCellNear(m0.Center, m0, 8f), m0);
+                        ChoiceLetter_GrowthMoment letter = (ChoiceLetter_GrowthMoment)LetterMaker.MakeLetter(DefDatabase<LetterDef>.GetNamed("ChildBirthday"));
+                        letter.ConfigureGrowthLetter(child, 3, 3, 1, new List<string>(), child.Name);
+                        letter.Label = "Момент роста";
+                        Find.LetterStack.ReceiveLetter(letter);
+                        growthChildId = child.thingIDNumber;
+                        Note($"growth: child {child.thingIDNumber}, letter {letter.ID}");
+                        break;
+                    }
                 case "turret":
                     {
                         Map m0 = Find.Maps[0];
@@ -2049,6 +2080,7 @@ public static class TestAutomation
 
     private static bool ritualPickArmed;
     private static int turretId = -1;
+    private static int growthChildId = -1;
     private static int turretPreyId = -1;
     private static int ritualStart = -1;
 
@@ -3813,6 +3845,10 @@ public static class TestAutomation
         {
             Note("summary: surgery bills " + string.Join(", ", Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).Where(x => x.BillStack.Count > 0)
                 .Select(x => x.thingIDNumber + ":[" + string.Join("|", x.BillStack.Bills.OfType<Bill_Medical>().Select(b => b.recipe.defName + "@" + (b.Part?.def.defName ?? "-"))) + "]")));
+        }
+        if (growthChildId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], growthChildId) is Pawn gch)
+        {
+            Note($"summary: growth child traits [{string.Join(",", gch.story.traits.allTraits.Select(t => t.def.defName + "/" + t.Degree))}] passions [{string.Join(",", gch.skills.skills.Where(s => s.passion != Passion.None).Select(s => s.def.defName + ":" + s.passion))}] letters {Find.LetterStack.LettersListForReading.Count}");
         }
         if (turretId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], turretId) is Building_TurretGun tg)
         {
