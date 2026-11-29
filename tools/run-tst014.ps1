@@ -32,7 +32,8 @@ param(
     [int]$RejoinTicks = 3000,   # -Scenario rejoin: ticks c2 plays after coming back
     [string[]]$ExtraArm = @(),  # extra key=value lines for every client's arm file, e.g. caravantest=1   # game language folder for c2 only, e.g. English (players with different languages)
     [switch]$NoBuild,
-    [string]$ModsConfig = ''    # TST-054: ModsConfig.xml of a mod pack (tools/mods_order.py) instead of vanilla + RWMLWC
+    [string]$ModsConfig = '',   # TST-054: ModsConfig.xml of a mod pack (tools/mods_order.py) instead of vanilla + RWMLWC
+    [switch]$KeepWork           # keep %LOCALAPPDATA%\RWMLWC-test\<Name> after the run (removed by default)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,7 +75,24 @@ $serverDll = Get-ChildItem (Join-Path $repo 'Source\Server\bin') -Recurse -Filte
 if (-not $serverDll) { Fail 'RWMLWC.Server.dll not found (build first).' }
 
 $work = Join-Path $env:LOCALAPPDATA "RWMLWC-test\$Name"
-if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+# Caches of the game (textures, bundles, shaders) are shared per client slot (c1, c2) across runs through
+# junctions: a fresh data folder rebuilt ~730 MB of TextureCache per client with the mod pack, and the folders of
+# old runs had grown to 80 GB. One cache per slot - the two clients never write the same cache at once.
+$cacheNames = @('TextureCache', 'BundleCache', 'ShaderCache')
+function Remove-WorkDir([string]$path) {
+    if (-not (Test-Path $path)) { return }
+    # Junctions are removed as links first, so that Remove-Item never walks into the shared cache.
+    Get-ChildItem $path -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        foreach ($n in $cacheNames) {
+            $j = Join-Path $_.FullName $n
+            if ((Test-Path $j) -and ((Get-Item $j -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                cmd /c rmdir "$j" | Out-Null
+            }
+        }
+    }
+    Remove-Item $path -Recurse -Force
+}
+Remove-WorkDir $work
 New-Item -ItemType Directory -Path $work | Out-Null
 
 . (Join-Path $PSScriptRoot 'StartQuiet.ps1')
@@ -111,6 +129,11 @@ $procs = @()
 for ($c = 1; $c -le $Clients; $c++) {
     $dir = Join-Path $work "c$c"
     New-Item -ItemType Directory -Path (Join-Path $dir 'Saves'), (Join-Path $dir 'RWMLWC') | Out-Null
+    foreach ($n in $cacheNames) {
+        $shared = Join-Path $env:LOCALAPPDATA "RWMLWC-test\_cache\c$c\$n"
+        New-Item -ItemType Directory -Path $shared -Force | Out-Null
+        New-Item -ItemType Junction -Path (Join-Path $dir $n) -Target $shared | Out-Null
+    }
     Copy-Item (Join-Path $data 'Config') (Join-Path $dir 'Config') -Recurse
     # Test runs are vanilla + DLC + Harmony + RWMLWC regardless of the mod list of the normal game (copy only).
     $mc = Join-Path $dir 'Config\ModsConfig.xml'
@@ -250,5 +273,9 @@ if ($failedLines.Count -gt 0) {
     $failedLines | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
 }
 if ($timedOut) { Write-Host "`nTIMED OUT: the game did not close itself; it was stopped." -ForegroundColor Yellow }
+# Server bug reports go with the results; the work folder (save copies, configs) is not needed after the run.
+$br = Join-Path $work 'server\bugreports'
+if (Test-Path $br) { Copy-Item $br (Join-Path $dest 'bugreports-server') -Recurse -ErrorAction SilentlyContinue }
+if ($KeepWork) { Write-Host "work folder kept: $work" } else { Remove-WorkDir $work }
 Write-Host "`nDONE. Results: $dest" -ForegroundColor Green
 Write-Host 'Tell the agent: gotovo.'
