@@ -1238,6 +1238,12 @@ internal static class Patch_Root_Entry_Update
     {
         TestAutomation.EntryFrame();
         LockstepClient.PumpWithoutGame();
+        // «Создать игру», но загрузка сорвалась или игрок отказался в окне несовпадения модов: снова главное меню без
+        // окон и без загрузки — флаг сбрасывается, иначе следующая обычная загрузка сама открыла бы сессию.
+        if (RWMLWC.Client.Net.NetworkGameMenu.HostAfterLoad && !LongEventHandler.AnyEventNowOrWaiting && Find.WindowStack != null && Find.WindowStack.Count == 0)
+        {
+            RWMLWC.Client.Net.NetworkGameMenu.HostAfterLoad = false;
+        }
     }
 }
 

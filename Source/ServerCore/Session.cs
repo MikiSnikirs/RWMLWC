@@ -812,7 +812,8 @@ public sealed class Session
             Buffer.BlockCopy(part!, 0, data, offset, part!.Length);
             offset += part.Length;
         }
-        ulong world = player.SaveWorldId != 0 ? player.SaveWorldId : WorldId;
+        // Мир сессии, а не тот, с которым игрок вошёл (после общего снимка у него уже мир сессии, а SaveWorldId — старый).
+        ulong world = WorldId != 0 ? WorldId : player.SaveWorldId;
         if (world == 0)
         {
             _log($"игрок {player.Id}: снимок мира без идентификатора мира — не сохранён");
@@ -993,6 +994,14 @@ public sealed class Session
             _log($"общий снимок ({why}) не заказан: мир некому отдать");
             return;
         }
+        // Отдаёт сервер, а отдать нечего (не выделенный, нет копии или копия не на текущем тике): не рассылаем заказ —
+        // иначе все, кто ждёт снимок, ждали бы куски вечно. Просящему — сообщение.
+        if (sender == ServerPlayerId && requester != null && !CanServeStoredWorld(out string whyNot))
+        {
+            _log($"общий снимок ({why}) не заказан: мир некому отдать ({whyNot})");
+            requester.Connection.Send(new NoticeMessage { Code = NoticeCode.Info, Text = "Мир сейчас некому отдать: " + whyNot + ". Попробуйте позже, когда в сети будет игрок с миром." });
+            return;
+        }
         long seq = _nextSeq++;
         _lastWorldSnapshotTick = TickUpTo;
         Broadcast(new CommandOrderedMessage
@@ -1067,13 +1076,23 @@ public sealed class Session
         return sender;
     }
 
+    private bool CanServeStoredWorld(out string whyNot)
+    {
+        SaveCopy? latest = _options.Store?.Latest;
+        whyNot = !_options.Dedicated ? "сервер не выделенный"
+            : latest == null ? "на сервере нет копии мира"
+            : latest.Tick != TickUpTo ? $"копия на тике {latest.Tick}, часы на {TickUpTo}"
+            : "";
+        return whyNot.Length == 0;
+    }
+
     /// <summary>
     /// Выделенный сервер: игрок просит мир, а отдать его некому (он в сети один) — отдаём копию сервера.
     /// Куски — с номером, который ждёт клиент (<c>Seq &amp; 0x7FFFFFFF</c> его просьбы), и тиком копии.
     /// </summary>
     private void ServeStoredWorld(Player player, long requestSeq)
     {
-        if (!_options.Dedicated) return;
+        if (!CanServeStoredWorld(out _)) return;
         SaveCopy? latest = _options.Store?.Latest;
         if (latest == null) return;
         if (latest.Tick != TickUpTo)
