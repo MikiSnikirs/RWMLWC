@@ -1117,6 +1117,11 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == PawnNameSync.OpName)
+        {
+            PawnNameSync.Execute(ref r);
+            return;
+        }
         if (op == GearSync.OpGear)
         {
             GearSync.Execute(ref r);
