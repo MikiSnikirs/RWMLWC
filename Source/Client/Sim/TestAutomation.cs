@@ -574,6 +574,7 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 1850, "players: menu option", GizmoMenuOption));
             sessionSteps.Enqueue((startTick + 1900, "players: designate", ScenarioDesignate));
             sessionSteps.Enqueue((startTick + 2000, "players: bill forever", PlayersBillForever));
+            sessionSteps.Enqueue((startTick + 2060, "players: bill store", PlayersBillStore));
             sessionSteps.Enqueue((startTick + 2250, "players: accept quest", PlayersAcceptQuest));
         }
         if (cfg.issuer && cfg.scenario == "vehicles")
@@ -2254,6 +2255,22 @@ public static class TestAutomation
     }
 
     /// <summary>Только у автора: у последнего счёта станка «повторять всегда» (как в окне счёта).</summary>
+    private static void PlayersBillStore()
+    {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Bill_Production? bill = map.listerBuildings.allBuildingsColonist.OfType<IBillGiver>().SelectMany(g => g.BillStack.Bills).OfType<Bill_Production>().FirstOrDefault()
+                    ?? map.listerThings.AllThings.OfType<IBillGiver>().SelectMany(g => g.BillStack.Bills).OfType<Bill_Production>().FirstOrDefault();
+                Zone_Stockpile? zone = map.zoneManager.AllZones.OfType<Zone_Stockpile>().OrderBy(z => z.ID).FirstOrDefault();
+                if (bill == null || zone == null)
+                {
+                    Note($"players: bill store: bill={(bill != null)}, zone={(zone != null)}");
+                    return;
+                }
+                int before = LockstepClient.CommandsSent;
+                bill.SetStoreMode(BillStoreModeDefOf.SpecificStockpile, zone.slotGroup);
+                Note($"players: bill store -> zone {zone.ID}, sent={LockstepClient.CommandsSent - before}, local now {bill.GetStoreMode().defName}");
+            }
+
     private static void PlayersBillForever()
     {
         Building_WorkTable? table = FirstWorkTable();
@@ -3774,7 +3791,7 @@ public static class TestAutomation
         Building_WorkTable? ptable = playersStart >= 0 ? FirstWorkTable() : null;
         if (ptable != null)
         {
-            Note($"summary: players bills [{string.Join(", ", ptable.billStack.Bills.OfType<Bill_Production>().Select(b => b.recipe.defName + ":" + b.repeatMode.defName + (b.suspended ? ":susp" : "")))}]");
+            Note($"summary: players bills [{string.Join(", ", ptable.billStack.Bills.OfType<Bill_Production>().Select(b => b.recipe.defName + ":" + b.repeatMode.defName + ":" + b.GetStoreMode()?.defName + ":" + (((b.GetSlotGroup() as SlotGroup)?.parent as Zone)?.ID ?? -1) + (b.suspended ? ":susp" : "")))}]");
         }
         if (modWinBasinId >= 0 && Find.Maps.Count > 0)
         {
