@@ -22,6 +22,8 @@ function Set-TestWindow([string]$PrefsPath, [int]$Index) {
     $area = Get-TestMonitor
     if (-not $area -or -not (Test-Path -LiteralPath $PrefsPath)) { return }
     $w = [Math]::Floor($area.Width / 2); $h = [Math]::Floor($area.Height / 2)
+    # RWMLWC_TEST_WINDOW=full (process env): one client on the whole monitor - screenshots of large game screens.
+    if ($env:RWMLWC_TEST_WINDOW -eq 'full') { $w = $area.Width; $h = $area.Height; $Index = 0 }
     $x = $area.X + ($Index % 2) * $w; $y = $area.Y + ([Math]::Floor($Index / 2) % 2) * $h
     $px = [xml](Get-Content -LiteralPath $PrefsPath -Raw -Encoding UTF8)
     foreach ($pair in @(@('fullscreen', 'False'), @('screenWidth', "$w"), @('screenHeight', "$h"), @('windowPositionX', "$x"), @('windowPositionY', "$y"))) {

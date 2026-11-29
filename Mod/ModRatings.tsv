@@ -1,0 +1,349 @@
+# RWMLWC: совместимость модов. packageId	уровень 0-5	первичная проверка (1 — загружался в сессии двух игроков без расхождений)	примечание
+# 0 не проверен; 1 ломает мультиплеер / нельзя починить; 2 вызывает десинк / сложно починить; 3 может быть пофикшен / десинк при определённых условиях; 4 в основном работает / случайный десинк; 5 идеально работает / починенный
+# Проверки: машина B, RimWorld 1.7.5021, сборки 3836442447 и 3844633822 (журнал B и docs/research/mods-*.md), 2026-11-29.
+4loris4.morelinkables	0	1	
+7h0m4s.rimworldreadablenumbers	0	1	
+adaptive.storage.framework	4	1	Проверено без расхождений: окна (вкладка содержимого), нажатие «выбросить» — без расхождений.
+aelanna.betterpyromania	0	1	
+aelanna.eccentrictech.core	0	1	
+aelanna.eccentrictech.foxysarmory2	0	1	
+albion.sparklingworlds.full	4	1	Проверено без расхождений: поселение фракции: генерация карты.
+alias.degeneralizework	0	1	
+alias.doormats	0	1	
+alias.setupcamp	0	1	
+am.mechanoidrepurposing	4	1	Проверено без расхождений: события.
+amch.needbaroverflow	0	1	
+amegakull.simplenekomimixenotype	0	1	
+andromeda.niceplantsmenu	4	1	Проверено без расхождений: окно выбора растения: нажатие — одинаково у обоих.
+andromeda.packablecontainers	0	1	
+andromeda.usefulmarks	0	1	
+aoba.deadmanswitch.ancientcorps	4	1	Проверено без расхождений: задания; оружие и бой.
+aoba.deadmanswitch.core	4	1	Проверено без расхождений: задания; оружие и бой; события.
+aoba.deadmanswitch.expedition	0	1	
+aoba.deadmanswitch.synthetic	0	1	
+aoba.deadmanswitch.taktikmagier	0	1	
+aoba.fortress.industrial	3	1	Модуль Multiplayer Compatibility не подключается (в моде нет нужного метода).
+aoba.fortress.industrial.citadel	0	1	
+aoba.framework	4	1	Проверено без расхождений: задания; постройки и их кнопки; события.
+archiev.betterweight	0	1	
+argotis.enemiesuseappareltoo	0	1	
+arl85.corpseinfo	0	1	
+arquebus.morepersonatraits	4	1	Проверено без расхождений: задания; оружие и бой.
+asel.monolynrace	4	1	Проверено без расхождений: постройки и их кнопки; раса-колонист, бой, кнопки — без расхождений.
+atlas.fallouttraits	0	1	
+automatic.autolinks	0	1	
+automatic.bionicicons	0	1	
+avilmask.commonsense	4	1	Проверено без расхождений: постройки и их кнопки.
+avilmask.nonunopinata	0	1	
+axolki.biotabplus	0	1	
+azzyh.helldiversweaponpack	0	1	
+azzyh.weaponlibrary	0	1	
+balistafreak.stopdropandroll	0	1	
+bamba.allbambamelee.tiered	4	1	Проверено без расхождений: оружие и бой.
+battyvanthe.concertsforall	0	1	
+berserk.deadmanswitch.experimentalweapons	0	1	
+blackphoenix.traitsgiveaptitude	0	1	
+bodilpwnz.animalbiosculpter	0	1	
+bodlosh.weaponstats	0	1	
+breadmo.cinders	5	1	Исправлено: модуль совместимости падал каждый кадр (рассказчик). Постройки, кнопки, раса-колонист — без расхождений.
+caesarv6.damageindicators	0	1	
+carnysenpai.traitraritycolors	0	1	
+cat.stellicarsenal	0	1	
+ccl.patchoperation.highlander	0	1	
+cephalopod.deadmanswitch.moresynthetics	0	1	
+cephalopod.deadmanswitch.synthriada	4	1	Проверено без расхождений: постройки и их кнопки.
+cerebrexnodeunleashed.sentinel	0	1	
+ceteam.combatextended	5	1	Исправлено: осколки взрывов выпускались по кадрам и давали расхождение в бою. После правки два боя без расхождений. Оружие и кнопки построек — без расхождений.
+chris.cutercatearreplacer	0	1	
+chris.socialmagnetism	0	1	
+colossalfossil.animalsarefuncontinued	0	1	
+com.bymarcin.architecticons	0	1	
+com.yayo.yayoani.continued	0	1	
+consolidatedtraits.lc.rw	0	1	
+cucumpear.azrael.varietycoats	0	1	
+daniellby.deadmanswitch.synnartex	0	1	
+daniledman.cyberfauna	0	1	
+darjeeling.battlecloak	0	1	
+darthsergeant.nursejob	0	1	
+defi.generipper	0	1	
+det.halffoot	0	1	
+det.stoneborn	0	1	
+det.voltweaponry	0	1	
+dubwise.dubsappareltweaks	0	1	
+dubwise.dubsbreakmod	0	1	
+dubwise.dubsmintmenus	4	1	Проверено без расхождений: главные окна — без расхождений.
+dubwise.dubsmintminimap	0	1	
+dubwise.dubsperformanceanalyzer.steam	0	1	
+dubwise.dubsskylights	0	1	
+dubwise.rimefeller	4	1	Проверено без расхождений: постройки и их кнопки.
+dvs.norandomrelations	0	1	
+ebsg.aio	0	1	
+eeg.architecture	0	1	
+erdelf.humanoidalienraces	5	1	Исправлено: станция стиля для рас HAR (окно у автора, «Принять» командой). Расы-колонисты — без расхождений.
+erdelf.minifyeverything	0	1	
+excalibar.dmscraftable	0	1	
+fed1splay.pawntargetfix	0	1	
+ferny.betterarchitect	0	1	
+ferny.nomodlistonloading	0	1	
+ferny.replacelib	0	1	
+ferny.triumphantresearch	0	1	
+fodo.adaptiveplayerfactionicon	0	1	
+frozensnowfox.betterexplorationloot	0	1	
+frozensnowfox.filthvanisheswithrainandtime	0	1	
+frozensnowfox.vanillabionicsexpansion	0	1	
+gguake.ai.dsfi	0	1	
+ghxx.techadvancing	0	1	
+godlyannihilator.animalmedicalbed	0	1	
+gogatio.deadmanswitch.renegadeclan	0	1	
+goji.thesimstraits	0	1	
+grillmaster.integratedcreepjoiners	0	1	
+grillmaster.vanillaxenotypesimproved	0	1	
+haecriver.injuredcarry	0	1	
+hailuan.iwbb	0	1	
+hobtook.mortaraccuracy	0	1	
+hobtook.tradeui	0	1	
+holdthegrenades.1trickponyta	0	1	
+icc.aov.indtjug	0	1	
+icc.fov.elves	0	1	
+ih.clean.textures	0	1	
+imranfish.xmlextensions	0	1	
+issaczhuang.muzzleflash	0	1	
+iworosiak.holsters	0	1	
+jamaicancastle.rf.fertilefields	0	1	
+jangjinwook1.boltriflearsenal	0	1	
+janson.weapontech	4	1	Проверено без расхождений: оружие и бой.
+javier.culturalcouture	0	1	
+jaxe.bubbles	0	1	
+jaxe.rimhud	0	1	
+jintuzilamian.hairstyle.afumenshairstyles	0	1	
+jintuzilamian.hairstyle.afuwomenshairstyles	0	1	
+jiopaba.fences	0	1	
+jiopaba.fencetab	0	1	
+jomar.pawncompatibilityeditor	0	1	
+jpt.openthewindows	0	1	
+kahirdragoon.rimefellercompatpatch11111	0	1	
+kaitorisenkou.whatstodaysmenu	0	1	
+kalospacer.dragonianmix	0	1	
+karvinen.tablesplus	0	1	
+katavrik.crashlanding	4	1	Проверено без расхождений: события.
+kathanon.showweapontallies	0	1	
+keyz182.keyzallowutilities	4	1	Проверено без расхождений: постройки и их кнопки.
+killerbot.armagear	0	1	
+killerbot.armagearcdlc	0	1	
+killerbot.hidzm66	0	1	
+killerbot.hidzm7	0	1	
+kittahkhan.grazeup	0	1	
+kupa.alphagenesintegrated	0	1	
+lazyfridaystudio.genesexpandedhorns	0	1	
+leo.cleancommandbar	0	1	
+leo.eventsexpanded	4	1	Проверено без расхождений: события.
+leoltron.genebankindicators	0	1	
+limetreesnake.furnishing	0	1	
+lingluo.giantcrop	4	1	Проверено без расхождений: растение выбрано через окно — одинаково у обоих.
+llunak.dietfiltersinstorage	0	1	
+local.gunrecoil	4	1	Проверено без расхождений: модуль совместимости подключён, оружие — без расхождений.
+luved.animaltraits	0	1	
+m00nl1ght.geologicallandforms	0	1	
+m00nl1ght.geologicallandforms.biometransitions	0	1	
+m00nl1ght.mappreview	0	1	
+maple.deadmanswitch.superassemblymaster	4	1	Проверено без расхождений: постройки и их кнопки.
+marvinkosh.sometimesraidsgowrong	0	1	
+maux36.rimpsyche	0	1	
+megamech.justequipit	0	1	
+mehni.numbers	0	1	
+mehni.pickupandhaul	0	1	
+meltup.beautifuloutdoors	0	1	
+memegoddess.mealsonwheels	0	1	
+memegoddess.replacestuff	0	1	
+merthsoft.timeofdayswitch	4	1	Проверено без расхождений: постройки и их кнопки.
+metalocif.anomalystudyreveal	0	1	
+metalocif.cultbuffs	0	1	
+metalocif.morecreeps	0	1	
+milple.expertstairs	0	1	
+mlie.animalharvestingspot	0	1	
+mlie.badcanbegood	0	1	
+mlie.catshuntforfun	0	1	
+mlie.combatenthusiastscollection	0	1	
+mlie.cutplantsbeforebuilding	0	1	
+mlie.decorativecliffs	0	1	
+mlie.eggincubator	0	1	
+mlie.flickablestorage	4	1	Проверено без расхождений: постройки и их кнопки.
+mlie.grabyourtool	0	1	
+mlie.huntersusemelee	0	1	
+mlie.icantfixthat	0	1	
+mlie.justignoremepassing	0	1	
+mlie.mercerbackpacks	0	1	
+mlie.morefactioninteraction	0	1	
+mlie.newlimbsneedstraining	0	1	
+mlie.nomissinggeneicons	0	1	
+mlie.noversionwarning	0	1	
+mlie.perspectivebuildings	3	1	Модуль Multiplayer Compatibility не подключается (нет CompOffsetter.SetCurrentOffset). Кнопки построек — без расхождений.
+mlie.ponytailiskawaii	0	1	
+mlie.realdining	0	1	
+mlie.shoo	0	1	
+mlie.showmeyourhands	0	1	
+mlie.stufflist	0	1	
+mlie.syrharvestyield	0	1	
+mlie.syrprosthetictable	0	1	
+mlie.usethisinstead	0	1	
+mlie.wehadatrader	0	1	
+mlie.zonetoschedule	0	1	
+monkey5206.carrycapacityfixed	0	1	
+mrhydralisk.anomaliesexpected	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
+mrk.architectmenuoptimizer	0	1	
+nals.facialanimation	4	1	Проверено без расхождений: главное окно — без расхождений.
+nals.facialanimationexperimentals	0	1	
+name.krypt.rimworld.moddiff	0	1	
+name.krypt.rimworld.pawntablegrouped	0	1	
+name.krypt.rimworld.rwlayout.alpha2	0	1	
+nephlite.orbitaltradecolumn	0	1	
+neptimus7.progressrenderer	0	1	
+nercury.assignanimalfood	0	1	
+ninagoblin.nooneleftbehind	0	1	
+notfood.glue	0	1	Не загружается на 1.7 (ошибка самого мода, в Steam — только 1.6).
+notfood.mendandrecycle	0	1	
+oark.oberoniaaurea.framework	0	1	
+oark.ratkinfaction.oberoniaaurea	0	1	
+oblitus.animalslogic	0	1	
+oblitus.mylittleplanet	0	1	
+oganesson.secondary.immune.response	0	1	
+ogre.ogrestack	0	1	
+opa.allspecialistscanwork	0	1	
+oskarpotocki.vanillafactionsexpanded.core	3	1	Части модуля Multiplayer Compatibility не подключаются («поведение животных», «постройки, требующие не строительного навыка»). Постройки, окна — без расхождений.
+oskarpotocki.vfe.deserters	0	1	
+oskarpotocki.vfe.empire	0	1	
+oskarpotocki.vfe.pirates	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
+overpl.animalsarcophagus	0	1	
+overpl.drawnspots	0	1	
+owlchemist.ceilingutilities	0	1	
+owlchemist.chickennests	0	1	
+owlchemist.fridgeutilities	0	1	
+owlchemist.scatteredstones	0	1	
+owlchemist.toggleableoverlays	0	1	
+pb3n.simpleleadership	0	1	
+phonicmas.rimdark.blacktemplars	0	1	
+phonicmas.rimdark.frameworkcore	0	1	
+phonicmas.rimdark.mankindsfinest	5	1	Исправлено: Genes40k создавал описание (Def) в тике — общий генератор сдвигался у одного игрока. Постройки и кнопки, поселение фракции (генерация карты) — без расхождений.
+phonicmas.rimdark.mankindsfinest.armory	0	1	
+phonicmas.rimdark.spacemaids	0	1	
+ponpeco.pfkidsroom	0	1	
+ponpeco.pfkschooldesk	0	1	
+ponpeco.pfsf	4	1	Проверено без расхождений: хранилище: «выбросить» — одинаково у обоих.
+ponpeco.ponpecoaccessories	0	1	
+ponpeco.pphair	0	1	
+proxyer.desurgeries.desurgeries	0	1	
+psizmo.xenotype.vaelkhur	0	1	
+pyrce.mass.graves.continued	0	1	
+rabiosus.drawfromcenter	0	1	
+rabiosus.minesight	0	1	
+ray1203.simplecamerasetting	0	1	
+reel.expanded.storage	4	1	Проверено без расхождений: хранилище: «выбросить» — одинаково у обоих.
+regrowth.botr.core	0	1	
+riko.controlspine	4	1	Проверено без расхождений: оружие и бой.
+rimsenal.askbarn	0	1	
+rimsenal.core	0	1	
+rimsenal.evp	0	1	
+rimsenal.federation	0	1	
+rimsenal.feral	0	1	
+rimsenal.hair	0	1	
+rimsenal.harana	0	1	
+rimsenal.spacer	0	1	
+rimsenal.zohar	0	1	
+rimworld.randomcoughdrop.geneassistant	0	1	Ошибка мода при запуске (статический конструктор).
+rooandgloomy.dragonianracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
+royallytipsy.beautystatmod	0	1	
+rsev.synergistictraits	0	1	
+runnelatki.rabbieracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
+rwmt.multiplayer	1	0	Другой сетевой мод — нельзя вместе с RWMLWC (его заменяет мост RWMLWC). Нужен только Multiplayer Compatibility для 1.7.
+rwmt.multiplayercompatibility	0	1	
+sakurata.corpsetickopt	0	1	
+sakurata.ideotickopt	0	1	Ошибка мода при запуске (IdeoTickOptMod).
+sandy.rpgstyleinventory	0	1	
+sarg.alphaanimals	4	1	Проверено без расхождений: модуль совместимости подключён.
+sarg.alphaarmoury	3	1	Модуль Multiplayer Compatibility не подключился (нужны внутренности Multiplayer). Оружие в бою — без расхождений; остальные функции не проверены.
+sarg.alphagenes	0	1	
+sbz.gravshipstorage	0	1	
+sbz.neatstorage	0	1	
+sbz.neatstoragefridge	0	1	
+sealandball.trainabilityenhancers	0	1	
+segaswolf.pawneditor.fork	0	1	
+seioch.kurin.har	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
+senilia.deadmanswitch.moreweaponsounds	0	1	
+sensiblebedownership.1trickpwnyta	0	1	
+seohyeon.yart	4	1	Проверено без расхождений: действие через мост Multiplayer API — одинаково у обоих.
+setosa.power.tools	4	1	Проверено без расхождений: оружие и бой.
+sg.ratkin	0	1	
+shadowmcb.xevafbups	0	1	
+shinzy.apparello	0	1	
+shunter.hemophagewarcasket	0	1	
+shunter.medicwarcasket	0	1	
+shunter.overlordwarcasket	0	1	
+shunter.shipcrackerwarcasket	4	1	Проверено без расхождений: постройки и их кнопки.
+shunter.toxinwarcasket	4	1	Проверено без расхождений: постройки и их кнопки.
+shunter.uniquemeleeweapons	4	1	Проверено без расхождений: оружие и бой.
+side1iner.traitslotsplus	0	1	
+sinnamon.moreritualrewards	0	1	
+slimesenpai.endlessgrowth	0	1	
+solaris.ratkinracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
+srxf.deadmanswitch.legion	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
+statistno1.personabond	0	1	
+superniquito.modoptionssort	0	1	
+superniquito.traiticons	0	1	
+supes.powerlogic.core	4	1	Проверено без расхождений: постройки и их кнопки.
+tac.genetrader	0	1	
+teiwaz.uyfg	0	1	
+telardo.pipettetool	0	1	
+telardo.romanceontherim	0	1	
+thesepeople.usefulrelics	0	1	
+tixiv.whoshotmylegoff	0	1	
+tot.celetech.mkiii	4	1	Проверено без расхождений: постройки и их кнопки; вкладки улучшений турелей, кнопки — без расхождений.
+ucp.tabletopdecorations	0	1	
+unagi.facialanimation	0	1	
+unon.noburnmetal	0	1	
+usagirei.pocketsand	0	1	
+vaguelysexual.modpackageid.goeshere	0	1	
+vanillaexpanded.ideo.dryads	0	1	
+vanillaexpanded.ideo.iconsandsymbols	0	1	
+vanillaexpanded.recycling	4	1	Проверено без расхождений: постройки и их кнопки.
+vanillaexpanded.skills	0	1	
+vanillaexpanded.vanillatraitsexpanded	0	1	
+vanillaexpanded.vappe	0	1	
+vanillaexpanded.varme	0	1	
+vanillaexpanded.vbrewe	0	1	
+vanillaexpanded.vbrewecandt	0	1	
+vanillaexpanded.vcef	0	1	
+vanillaexpanded.vchemfuele	0	1	
+vanillaexpanded.vcooke	0	1	
+vanillaexpanded.vee	0	1	
+vanillaexpanded.vexploratione	0	1	
+vanillaexpanded.vfecore	4	1	Проверено без расхождений: окна, постройки — без расхождений.
+vanillaexpanded.vfepower	0	1	
+vanillaexpanded.vfepropsanddecor	0	1	
+vanillaexpanded.vhe	0	1	
+vanillaexpanded.vmemese	0	1	
+vanillaexpanded.vpe.hemosage	0	1	
+vanillaexpanded.vpe.puppeteer	0	1	
+vanillaexpanded.vpsycastse	3	1	Модуль Multiplayer Compatibility для временных эффектов не подключается. Пси-силы (210 применений) — без расхождений; временные эффекты могут расходиться.
+vanillaexpanded.vwe	0	1	
+vanillaexpanded.vwebf	0	1	
+vanillaexpanded.vwec	0	1	
+vanillaexpanded.vweft	0	1	
+vanillaexpanded.vweg	0	1	
+vanillaexpanded.vwehw	0	1	
+vanillaexpanded.vwel	0	1	
+vanillaexpanded.vwenl	0	1	
+vanillaracesexpanded.customicons	0	1	
+vortex.customizeweapon	0	1	
+weilbyte.snapout	0	1	
+won.hair	0	1	
+won2.hair	0	1	
+wvc.sergkart.races.biotech	0	1	
+xeva.xevabodypants.11	0	1	
+xeva.xevafbpack.11	0	1	
+yanmietank.tank	4	1	Проверено без расхождений: оружие и бой.
+yy.capesandarmor	0	1	
+zal.orphanageanddaycare	0	1	
+zed.0xff.forcexenogermimplantation	0	1	
+zetrith.prepatcher	0	1	
+zhuma.xenotypesummary	0	1	
+zylle.childrensdrawings	0	1	
