@@ -575,6 +575,19 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 1900, "players: designate", ScenarioDesignate));
             sessionSteps.Enqueue((startTick + 2000, "players: bill forever", PlayersBillForever));
             sessionSteps.Enqueue((startTick + 2060, "players: bill store", PlayersBillStore));
+            sessionSteps.Enqueue((startTick + 2120, "players: bill paste", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                IBillGiver? giver = map.listerThings.AllThings.OfType<IBillGiver>().FirstOrDefault(g => g.BillStack.Bills.OfType<Bill_Production>().Any());
+                Bill_Production? src = giver?.BillStack.Bills.OfType<Bill_Production>().FirstOrDefault();
+                if (giver == null || src == null) { Note("players: bill paste: no bill"); return; }
+                // Как «Копировать» + «Вставить» вкладки счетов.
+                Bill copy = src.Clone();
+                copy.InitializeAfterClone();
+                int before = LockstepClient.CommandsSent;
+                giver.BillStack.AddBill(copy);
+                Note($"players: bill paste of {src.recipe.defName} ({src.repeatMode.defName}, {src.GetStoreMode().defName}): sent={LockstepClient.CommandsSent - before}");
+            }));
             sessionSteps.Enqueue((startTick + 2250, "players: accept quest", PlayersAcceptQuest));
         }
         if (cfg.issuer && cfg.scenario == "vehicles")
