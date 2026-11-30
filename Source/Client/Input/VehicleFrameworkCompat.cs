@@ -77,6 +77,18 @@ internal static class VehicleFrameworkCompat
                     Log.Warning("[RWMLWC] Vehicle Framework: не найден VehiclePathingSystem." + prop + " — пути машин могут считаться в потоке");
                 }
             }
+            // Поворот: в сессии RWMLWC пересчитывает поворот пешек в конце Pawn.Tick, а покадровый отключает
+            // (TickDrivenRotation). VehiclePawn.Tick переопределяет Pawn.Tick без вызова базового — машины в сессии не
+            // поворачивались вовсе (спрайт ехал боком). Тот же пересчёт — после тика машины.
+            MethodInfo? vtick = AccessTools.DeclaredMethod(vehicleType, "Tick");
+            if (vtick != null)
+            {
+                RwmlwcMod.HarmonyInstance.Patch(vtick, postfix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(RotateAfterTick)));
+            }
+            else
+            {
+                Log.Warning("[RWMLWC] Vehicle Framework: не найден VehiclePawn.Tick — в сессии машины не поворачиваются");
+            }
             Log.Message("[RWMLWC] Vehicle Framework: приказы машинам «ехать сюда» — командой");
         }
         catch (Exception ex)
@@ -86,6 +98,14 @@ internal static class VehicleFrameworkCompat
     }
 
     private static MethodInfo? updateRegions;
+
+    private static void RotateAfterTick(Pawn __instance)
+    {
+        if (RWMLWC.Client.Sim.PerMapSim.Enabled && __instance.Spawned && !__instance.Suspended)
+        {
+            __instance.rotationTracker.UpdateRotation();
+        }
+    }
 
     private static bool NotInFrameInSession() => RWMLWC.Client.Sim.LockstepClient.CurrentState == RWMLWC.Client.Sim.LockstepClient.State.Off;
 

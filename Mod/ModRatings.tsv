@@ -128,6 +128,7 @@ kalospacer.dragonianmix	4	1	Проверено без расхождений: о
 karvinen.tablesplus	0	1	
 katavrik.crashlanding	4	1	Проверено без расхождений: события.
 kathanon.showweapontallies	0	1	
+keno.tuckedfurniture	4	1	Проверено без расхождений: кнопка Tucked Furniture на 55 постройках (t106f).
 keyz182.keyzallowutilities	4	1	Проверено без расхождений: постройки и их кнопки.
 killerbot.armagear	4	1	Проверено без расхождений: кнопки построек, оружие и бой.
 killerbot.armagearcdlc	4	1	Проверено без расхождений: оружие и бой.
@@ -288,7 +289,7 @@ shunter.uniquemeleeweapons	4	1	Проверено без расхождений:
 side1iner.traitslotsplus	0	1	
 sinnamon.moreritualrewards	0	1	
 slimesenpai.endlessgrowth	0	1	
-smashphil.vehicleframework	4	1	Исправлено: приказ «ехать» с расстановкой, пути машин в отдельном потоке, области путей в кадре. Посадка, призыв, поездка — без расхождений (t105e1–2). В ранних прогонах редкое расхождение посреди поездки (~1 из 3) — не найдено.
+smashphil.vehicleframework	5	1	Исправлено: приказ «ехать» с расстановкой, пути машин в отдельном потоке, области путей в кадре, поворот машин в сессии (спрайт не поворачивался). Хаотичный прогон (8 машин, случайные приказы обоих игроков, групповые, посадка, разный темп кадров) — 5 из 5 без расхождений (t106a–e).
 solaris.ratkinracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
 srxf.deadmanswitch.legion	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
 statistno1.personabond	0	1	
@@ -324,6 +325,7 @@ vanillaexpanded.vee	0	1
 vanillaexpanded.vexploratione	0	1	
 vanillaexpanded.vfecore	4	1	Проверено без расхождений: окна, постройки — без расхождений.
 vanillaexpanded.vfepower	0	1	
+vanillaexpanded.vfeproduction	0	1	Загружается в сессии двух игроков без расхождений (t106e–f); своих кнопок у построек нет, верстаки и шкафы не проверялись отдельно.
 vanillaexpanded.vfepropsanddecor	0	1	
 vanillaexpanded.vhe	0	1	
 vanillaexpanded.vmemese	0	1	
