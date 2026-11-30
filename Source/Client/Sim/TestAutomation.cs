@@ -642,6 +642,7 @@ public static class TestAutomation
         if (cfg.scenario == "vehiclecaravan")
         {
             sessionSteps.Enqueue((startTick + 900, "vehiclecaravan: state 1", () => VcState("after group board")));
+            sessionSteps.Enqueue((startTick + 1300, "vehiclecaravan: watch on", () => { vcWatch = true; Note("vehiclecaravan: watch: per-frame UI state watch on"); }));
             sessionSteps.Enqueue((startTick + 2400, "vehiclecaravan: state 2", () => VcState("after send")));
             sessionSteps.Enqueue((startTick + 3800, "vehiclecaravan: state 3", () => VcState("tick +3800")));
             sessionSteps.Enqueue((startTick + 5500, "vehiclecaravan: state 4", () => VcState("tick +5500")));
@@ -1921,6 +1922,7 @@ public static class TestAutomation
         PerMapSim.UpdateSleepForeign();
         SleepRemoveStep();
         VisitStep();
+        VcWatchFrame();
         if (sessionSteps.Count == 0 || Current.Game == null || Find.TickManager.TicksGame < sessionSteps.Peek().tick)
         {
             return;
@@ -3063,6 +3065,69 @@ public static class TestAutomation
         int before = LockstepClient.CommandsSent;
         m?.Invoke(vs[0], new object[] { group });
         Note($"vehiclecaravan: group board [{string.Join(",", group.Select(p => p.LabelShort))}] -> {vs[0].LabelShort}: menu via VF, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    // Слежение за тем, что видит игрок, каждый кадр: панель колонистов, строка каравана, состояние пешек.
+    // «Мигание» — значение вернулось к прежнему за несколько кадров.
+    private static bool vcWatch;
+    private static readonly Dictionary<string, (string val, int frame, int tick, string prev, int prevFrame)> vcSeen = new Dictionary<string, (string, int, int, string, int)>();
+    private static readonly Dictionary<string, int> vcChanges = new Dictionary<string, int>();
+    private static readonly Dictionary<string, int> vcFlicker = new Dictionary<string, int>();
+    private static int vcLogged;
+    private static int vcSummaryFrame;
+
+    private static void VcWatchFrame()
+    {
+        if (!vcWatch || Current.Game == null)
+        {
+            return;
+        }
+        int frame = UnityEngine.Time.frameCount;
+        int tick = Find.TickManager.TicksGame;
+        try
+        {
+            VcWatchValue("bar", string.Join(",", Find.ColonistBar.Entries.Select(e => (e.pawn?.LabelShort ?? "-") + "/" + e.group + (e.pawn != null && e.pawn.Downed ? "/down" : ""))), frame, tick);
+            foreach (RimWorld.Planet.Caravan c in Find.WorldObjects.Caravans.Where(c => c.IsPlayerControlled))
+            {
+                VcWatchValue($"car{c.ID}:insp", (c.GetInspectString() ?? "").Replace('\n', '|'), frame, tick);
+                VcWatchValue($"car{c.ID}:move", $"moving={c.pather.Moving},paused={c.pather.Paused},rest={c.NightResting},immob={c.ImmobilizedByMass},pawns={c.PawnsListForReading.Count}", frame, tick);
+                foreach (Pawn p in c.PawnsListForReading)
+                {
+                    VcWatchValue($"car{c.ID}:{p.LabelShort}", $"down={p.Downed},mental={p.MentalStateDef?.defName ?? "-"},job={p.CurJobDef?.defName ?? "-"},sleep={(p.needs?.rest != null && !p.Awake())},inCar={p.IsCaravanMember()},hp={p.health.summaryHealth.SummaryHealthPercent:F2}", frame, tick);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            if (vcLogged++ < 200) Note($"vehiclecaravan: watch error {e.GetType().Name}: {e.Message}");
+        }
+        if (frame - vcSummaryFrame >= 1200)
+        {
+            vcSummaryFrame = frame;
+            Note($"vehiclecaravan: watch summary tick {tick}: changes [{string.Join("; ", vcChanges.Select(kv => kv.Key + "=" + kv.Value))}], flicker [{string.Join("; ", vcFlicker.Select(kv => kv.Key + "=" + kv.Value))}]");
+        }
+    }
+
+    private static void VcWatchValue(string key, string val, int frame, int tick)
+    {
+        if (!vcSeen.TryGetValue(key, out var s))
+        {
+            vcSeen[key] = (val, frame, tick, "", -1000);
+            if (vcLogged++ < 300) Note($"vehiclecaravan: watch {key} first (tick {tick}): {val}");
+            return;
+        }
+        if (s.val == val)
+        {
+            return;
+        }
+        vcChanges[key] = vcChanges.TryGetValue(key, out int n) ? n + 1 : 1;
+        bool flick = val == s.prev && frame - s.prevFrame <= 120;
+        if (flick)
+        {
+            vcFlicker[key] = vcFlicker.TryGetValue(key, out int f) ? f + 1 : 1;
+        }
+        if (vcLogged++ < 300) Note($"vehiclecaravan: watch {key} {(flick ? "FLICKER " : "")}frame +{frame - s.frame} tick {tick} (was tick {s.tick}{(tick == s.tick ? ", same tick" : "")}): {s.val} -> {val}");
+        vcSeen[key] = (val, frame, tick, s.val, s.frame);
     }
 
     /// <summary>У всех: кто в машинах, лорд формирования, машины на карте.</summary>
