@@ -82,6 +82,7 @@ internal static class Program
         double autosaveMinutes = settings.GetDouble("autosave_minutes", 5, 0, 24 * 60);
         int maxPlayers = settings.GetInt("max_players", 8, 1, 64);
         int maxLead = settings.GetInt("max_lead_ticks", 180, 0, 100000);
+        int maxLeadMs = settings.GetInt("max_lead_ms", 500, 0, 60000);
         int keepCopies = settings.GetInt("keep_copies", SaveStore.DefaultKeepCopies, 1, 1000);
         double backupHours = settings.GetDouble("backup_hours", 24, 0, 24 * 365);
         int keepBackups = settings.GetInt("keep_backups", 7, 1, 1000);
@@ -148,6 +149,7 @@ internal static class Program
             Dedicated = true,
             MaxPlayers = maxPlayers,
             MaxLeadTicks = maxLead,
+            MaxLeadMs = maxLeadMs,
             AllowedNames = whitelist.Count > 0 ? whitelist : null,
             Password = settings.GetString("password"),
             State = new SessionStateFile(Path.Combine(dataDir, "session.json")),
@@ -195,6 +197,9 @@ internal static class Program
         "# На сколько тиков часы сервера могут опережать самого медленного игрока (0 — без ограничения).\r\n" +
         "# Меньше — быстрее исполняются приказы и входят новички; больше — медленный компьютер реже тормозит остальных.\r\n" +
         "max_lead_ticks = 180\r\n" +
+        "# То же в реальном времени, миллисекунд (0 — только max_lead_ticks): игроки видят одно и то же с разницей не больше\r\n" +
+        "# этого — письма и сообщения приходят почти одновременно. Меньше — быстрый компьютер чаще ждёт медленный.\r\n" +
+        "max_lead_ms = 500\r\n" +
         "\r\n" +
         "# Сколько последних копий мира хранить в saves/.\r\n" +
         "keep_copies = 5\r\n" +

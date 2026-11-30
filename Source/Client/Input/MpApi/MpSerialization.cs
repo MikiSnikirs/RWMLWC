@@ -35,7 +35,8 @@ internal static class MpSerialization
         TULong = 9, TFloat = 10, TDouble = 11, TString = 12, TEnum = 13, TDef = 14, TThing = 15, TMap = 16, TFaction = 17,
         TWorldObject = 18, TCell = 19, TRot = 20, TVector3 = 21, TIntRange = 22, TFloatRange = 23, TList = 24, TArray = 25,
         TType = 26, TWorker = 27, TComp = 28, THediff = 29, TLocalTarget = 30, TGlobalTarget = 31, TZone = 32, TArea = 33,
-        TIdeo = 34, TAbility = 35, TCodec = 36, TSimple = 37, TVector2 = 38, TColor = 39, TQuest = 40, TSettlementCell = 41;
+        TIdeo = 34, TAbility = 35, TCodec = 36, TSimple = 37, TVector2 = 38, TColor = 39, TQuest = 40, TSettlementCell = 41,
+        TWorldComp = 42, TGameComp = 43, TMapComp = 44;
 
     public static void RegisterWorker<T>(SyncWorkerDelegate<T> del, Type? targetType, bool isImplicit, bool shouldConstruct)
     {
@@ -176,6 +177,11 @@ internal static class MpSerialization
                     w.Write(gt.Map.uniqueID); w.Write(gt.Cell.x); w.Write(gt.Cell.y); w.Write(gt.Cell.z);
                 }
                 return;
+            // Компоненты мира, игры и карты — по типу (на карте их по одному каждого типа). Useful Marks зовёт
+            // синхронный метод своего WorldComponent.
+            case WorldComponent wc: w.Write(TWorldComp); w.Write(type.AssemblyQualifiedName ?? ""); return;
+            case GameComponent gc: w.Write(TGameComp); w.Write(type.AssemblyQualifiedName ?? ""); return;
+            case MapComponent mc: w.Write(TMapComp); w.Write(mc.map?.uniqueID ?? -1); w.Write(type.AssemblyQualifiedName ?? ""); return;
             case Zone zone: w.Write(TZone); w.Write(zone.Map?.uniqueID ?? -1); w.Write(zone.ID); return;
             case Area area: w.Write(TArea); w.Write(area.Map?.uniqueID ?? -1); w.Write(area.ID); return;
             case ISyncSimple simple:
@@ -343,6 +349,22 @@ internal static class MpSerialization
                 Map? zmap = MapById(r.ReadInt32());
                 int id = r.ReadInt32();
                 return zmap == null ? null : ValueCodec.FindZone(zmap, id);
+            }
+            case TWorldComp:
+            {
+                Type t = TypeByName(r.ReadString());
+                return Find.World?.components.FirstOrDefault(c => c.GetType() == t);
+            }
+            case TGameComp:
+            {
+                Type t = TypeByName(r.ReadString());
+                return Current.Game?.components.FirstOrDefault(c => c.GetType() == t);
+            }
+            case TMapComp:
+            {
+                Map? cmap = MapById(r.ReadInt32());
+                Type t = TypeByName(r.ReadString());
+                return cmap?.components.FirstOrDefault(c => c.GetType() == t);
             }
             case TArea:
             {
