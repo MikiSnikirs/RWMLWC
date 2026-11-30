@@ -754,6 +754,31 @@ public static class TestAutomation
         if (cfg.issuer && cfg.scenario == "sliders")
         {
             // Вкладка содержимого капсулы (issue Multiplayer #221): выбросить часть стопки.
+            sessionSteps.Enqueue((startTick + 500, "sliders: timetable paste + colors", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                List<Pawn> cols = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).ToList();
+                PawnColumnWorker_CopyPasteTimetable worker = new PawnColumnWorker_CopyPasteTimetable();
+                HarmonyLib.AccessTools.Method(typeof(PawnColumnWorker_CopyPasteTimetable), "CopyFrom").Invoke(worker, new object[] { cols[0] });
+                int before = LockstepClient.CommandsSent;
+                HarmonyLib.AccessTools.Method(typeof(PawnColumnWorker_CopyPasteTimetable), "PasteTo").Invoke(worker, new object[] { cols[1] });
+                Note($"sliders: timetable paste sent={LockstepClient.CommandsSent - before}, local hour0 {cols[1].timetable.GetAssignment(0).defName}");
+                if (ValueCodec.FindThing(map, lampId) is ThingWithComps lamp && lamp.GetComp<CompGlower>() is CompGlower glower)
+                {
+                    Dialog_GlowerColorPicker gd = new Dialog_GlowerColorPicker(glower, new List<CompGlower>(), Widgets.ColorComponents.All, Widgets.ColorComponents.All);
+                    before = LockstepClient.CommandsSent;
+                    HarmonyLib.AccessTools.Method(typeof(Dialog_GlowerColorPicker), "SaveColor").Invoke(gd, new object[] { new UnityEngine.Color(1f, 0.2f, 0.2f, 1f) });
+                    Note($"sliders: glower color sent={LockstepClient.CommandsSent - before}, local {glower.GlowColor}");
+                }
+                Area_Allowed? area = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+                if (area != null)
+                {
+                    Dialog_AllowedAreaColorPicker ad = new Dialog_AllowedAreaColorPicker(area);
+                    before = LockstepClient.CommandsSent;
+                    HarmonyLib.AccessTools.Method(typeof(Dialog_AllowedAreaColorPicker), "SaveColor").Invoke(ad, new object[] { new UnityEngine.Color(0.1f, 0.9f, 0.1f, 1f) });
+                    Note($"sliders: area color sent={LockstepClient.CommandsSent - before}, local {area.Color}");
+                }
+            }));
             sessionSteps.Enqueue((startTick + 400, "sliders: drop from pod", () =>
             {
                 Map map = Find.CurrentMap ?? Find.Maps[0];
@@ -1302,6 +1327,18 @@ public static class TestAutomation
                             podId = pod.thingIDNumber;
                             Note($"sliders: pod {pod.thingIDNumber} at {pc}, steel {pod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}");
                         }
+                        ThingDef? lampDef = DefDatabase<ThingDef>.GetNamedSilentFail("StandingLamp");
+                        if (lampDef != null)
+                        {
+                            IntVec3 lc = CellFinder.StandableCellNear(m0.Center + new IntVec3(-6, 0, 6), m0, 12f, x => x.GetEdifice(m0) == null && x.GetFirstItem(m0) == null && x.GetPlant(m0) == null);
+                            Thing lamp = GenSpawn.Spawn(ThingMaker.MakeThing(lampDef, lampDef.MadeFromStuff ? GenStuff.DefaultStuffFor(lampDef) : null), lc, m0);
+                            lamp.SetFaction(Faction.OfPlayer);
+                            lampId = lamp.thingIDNumber;
+                        }
+                        // Расписание первого колониста отличается от второго (до сессии, у обоих одинаково).
+                        Pawn tp = m0.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                        for (int h = 0; h < 6; h++) tp.timetable?.SetAssignment(h, TimeAssignmentDefOf.Joy);
+                        if (!m0.areaManager.AllAreas.OfType<Area_Allowed>().Any()) m0.areaManager.TryMakeNewAllowed(out Area_Allowed _);
                         break;
                     }
                 case "dryad":
@@ -2355,6 +2392,7 @@ public static class TestAutomation
     private static int dryadTreeId = -1;
     private static int sliderThingId = -1;
     private static int podId = -1;
+    private static int lampId = -1;
     private static int prisonerId = -1;
     private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
@@ -4145,6 +4183,10 @@ public static class TestAutomation
             {
                 Note($"summary: sliders pod steel {spod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}, steel on map {Find.Maps[0].listerThings.ThingsOfDef(ThingDefOf.Steel).Sum(x => x.stackCount)}");
             }
+            List<Pawn> scols = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).ToList();
+            CompGlower? sg = (ValueCodec.FindThing(Find.Maps[0], lampId) as ThingWithComps)?.GetComp<CompGlower>();
+            Area_Allowed? sa = Find.Maps[0].areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+            Note($"summary: sliders timetable2 {string.Join("", Enumerable.Range(0, 24).Select(h => scols.Count > 1 ? scols[1].timetable?.GetAssignment(h).defName[0] ?? '-' : '-'))}, glow {sg?.GlowColor}, area {sa?.Color}");
             Note($"summary: sliders fuel target {rc?.TargetFuelLevel:F1}, auto {rc?.allowAutoRefuel}, psyfocus {sp?.psychicEntropy?.TargetPsyfocus:F2}, limit {sp?.psychicEntropy?.limitEntropyAmount}");
         }
         if (dryadTreeId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], dryadTreeId) is ThingWithComps dtree)

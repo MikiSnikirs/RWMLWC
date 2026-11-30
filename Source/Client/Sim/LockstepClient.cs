@@ -172,6 +172,7 @@ public static class LockstepClient
         compose = null;
         SessionLongEvents.Reset();
         SplitColonies.ResetSessionCaches();
+        RWMLWC.Client.Input.ClipboardSync.Reset();
         connecting = connectingTask;
         state = State.Connecting;
         TestAutomation.Note($"lockstep: connecting to {description} as '{name}'");
@@ -664,6 +665,7 @@ public static class LockstepClient
     private static void BeginSnapshotRound(CommandOrderedMessage request)
     {
         TickManager tickManager = Find.TickManager;
+        RWMLWC.Client.Input.ClipboardSync.Reset(); // у всех в одной точке: у входящего буферы пусты
         expectedSnapshotId = SnapshotIdFor(request);
         snapshotRequestSeen = true;
         // Надпись для тех, кто перезагрузку не вызывал (SyncCurtain): кто входит — или лечение расхождения.
