@@ -715,6 +715,58 @@ public static class TestAutomation
                 Note($"dryad: chose {other?.defName}, sent={LockstepClient.CommandsSent - before}, local {comp.desiredMode?.defName}");
             }));
         }
+        if (cfg.issuer && cfg.scenario == "sliders")
+        {
+            // Ползунки на кнопках (issue Multiplayer #798): уровень топлива, «автозаправка», целевой пси-фокус.
+            sessionSteps.Enqueue((startTick + 300, "sliders: drag fuel + toggle", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, sliderThingId) is ThingWithComps b) || b.TryGetComp<CompRefuelable>() is not CompRefuelable comp) { Note("sliders: no refuelable"); return; }
+                System.Reflection.MethodBase draw = HarmonyLib.AccessTools.Method(typeof(Gizmo_Slider), nameof(Gizmo_Slider.GizmoOnGUI));
+                System.Reflection.MethodBase drawFuel = HarmonyLib.AccessTools.DeclaredMethod(typeof(Gizmo_SetFuelLevel), nameof(Gizmo_SetFuelLevel.GizmoOnGUI));
+                System.Reflection.FieldInfo dragging = HarmonyLib.AccessTools.Field(typeof(Gizmo_SetFuelLevel), "draggingBar");
+                Gizmo_SetFuelLevel gizmo = new Gizmo_SetFuelLevel(comp);
+                float cap = comp.Props.fuelCapacity;
+                int before = LockstepClient.CommandsSent;
+                dragging.SetValue(null, true);
+                FieldWatch.RunAsDrawn(draw, gizmo, () => comp.TargetFuelLevel = cap * 0.3f);
+                FieldWatch.RunAsDrawn(draw, gizmo, () => comp.TargetFuelLevel = cap * 0.3f); // тот же кадр ещё раз — не отправлять повторно
+                int dragSentN = LockstepClient.CommandsSent - before;
+                dragging.SetValue(null, false);
+                before = LockstepClient.CommandsSent;
+                FieldWatch.RunAsDrawn(draw, gizmo, () => comp.TargetFuelLevel = cap * 0.9f); // не тянут — кнопка лишь повторила значение
+                int idleSentN = LockstepClient.CommandsSent - before;
+                before = LockstepClient.CommandsSent;
+                FieldWatch.RunAsDrawn(drawFuel, gizmo, () => comp.allowAutoRefuel = !comp.allowAutoRefuel);
+                int toggleSentN = LockstepClient.CommandsSent - before;
+                Note($"sliders: fuel drag sent={dragSentN}, idle sent={idleSentN}, toggle sent={toggleSentN}, local target {comp.TargetFuelLevel:F1}, auto {comp.allowAutoRefuel}");
+                Pawn p = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                if (p.psychicEntropy != null)
+                {
+                    System.Reflection.MethodBase drawPsy = HarmonyLib.AccessTools.DeclaredMethod(typeof(PsychicEntropyGizmo), nameof(PsychicEntropyGizmo.GizmoOnGUI));
+                    PsychicEntropyGizmo pg = new PsychicEntropyGizmo(p.psychicEntropy);
+                    before = LockstepClient.CommandsSent;
+                    FieldWatch.RunAsDrawn(drawPsy, pg, () => { p.psychicEntropy.SetPsyfocusTarget(0.2f); p.psychicEntropy.limitEntropyAmount = !p.psychicEntropy.limitEntropyAmount; });
+                    Note($"sliders: psyfocus sent={LockstepClient.CommandsSent - before}, local {p.psychicEntropy.TargetPsyfocus:F2}");
+                }
+            }));
+        }
+        if (cfg.issuer && cfg.scenario == "sliders")
+        {
+            // Вкладка содержимого капсулы (issue Multiplayer #221): выбросить часть стопки.
+            sessionSteps.Enqueue((startTick + 400, "sliders: drop from pod", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, podId) is ThingWithComps pod) || pod.TryGetComp<CompTransporter>() is not CompTransporter tr) { Note("sliders: no pod"); return; }
+                Thing? steel = tr.innerContainer.FirstOrDefault(x => x.def == ThingDefOf.Steel);
+                if (steel == null) { Note("sliders: no steel in pod"); return; }
+                SelectOnly(pod);
+                ITab_ContentsTransporter tab = (ITab_ContentsTransporter)InspectTabManager.GetSharedInstance(typeof(ITab_ContentsTransporter));
+                int before = LockstepClient.CommandsSent;
+                HarmonyLib.AccessTools.Method(typeof(ITab_ContentsTransporter), "OnDropThing").Invoke(tab, new object[] { steel, 20 });
+                Note($"sliders: pod drop sent={LockstepClient.CommandsSent - before}, local in pod {tr.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}");
+            }));
+        }
         if (cfg.issuer && cfg.scenario == "rename")
         {
             sessionSteps.Enqueue((startTick + 300, "rename: pawn", () =>
@@ -1227,6 +1279,31 @@ public static class TestAutomation
                 case "surgery":
                 case "rename":
                     break;
+                case "sliders":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef? td = DefDatabase<ThingDef>.GetNamedSilentFail("PodLauncher"); // уровень топлива настраивается (Core)
+                        if (td == null) { Note("sliders: no refuelable def"); break; }
+                        IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(6, 0, -6), m0, 12f, x => GenAdj.OccupiedRect(x, Rot4.North, td.size).Cells.All(cc => cc.InBounds(m0) && cc.Standable(m0) && cc.GetEdifice(m0) == null && cc.GetFirstItem(m0) == null && cc.GetPlant(m0) == null));
+                        Thing b = GenSpawn.Spawn(ThingMaker.MakeThing(td, td.MadeFromStuff ? GenStuff.DefaultStuffFor(td) : null), c, m0);
+                        b.SetFaction(Faction.OfPlayer);
+                        sliderThingId = b.thingIDNumber;
+                        CompRefuelable? rc = b.TryGetComp<CompRefuelable>();
+                        Note($"sliders: {td.defName} {b.thingIDNumber} at {c}, target {rc?.TargetFuelLevel:F1}, auto {rc?.allowAutoRefuel}");
+                        ThingDef? podDef = DefDatabase<ThingDef>.GetNamedSilentFail("TransportPod");
+                        if (podDef != null)
+                        {
+                            IntVec3 pc = CellFinder.StandableCellNear(m0.Center + new IntVec3(-6, 0, -6), m0, 12f, x => x.GetEdifice(m0) == null && x.GetFirstItem(m0) == null && x.GetPlant(m0) == null);
+                            Thing pod = GenSpawn.Spawn(ThingMaker.MakeThing(podDef), pc, m0);
+                            pod.SetFaction(Faction.OfPlayer);
+                            Thing steel = ThingMaker.MakeThing(ThingDefOf.Steel);
+                            steel.stackCount = 50;
+                            pod.TryGetComp<CompTransporter>()?.innerContainer.TryAdd(steel);
+                            podId = pod.thingIDNumber;
+                            Note($"sliders: pod {pod.thingIDNumber} at {pc}, steel {pod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}");
+                        }
+                        break;
+                    }
                 case "dryad":
                     {
                         Map m0 = Find.Maps[0];
@@ -2276,6 +2353,8 @@ public static class TestAutomation
     private static int growthChildId = -1;
     private static int genesAsmId = -1;
     private static int dryadTreeId = -1;
+    private static int sliderThingId = -1;
+    private static int podId = -1;
     private static int prisonerId = -1;
     private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
@@ -4057,6 +4136,16 @@ public static class TestAutomation
         if (prisonerId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], prisonerId) is Pawn ppr && ValueCodec.FindThing(Find.Maps[0], slaveId) is Pawn psl)
         {
             Note($"summary: prisoner mode {ppr.guest.ExclusiveInteractionMode?.defName} nonexclusive [{string.Join(",", DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading.Where(d => d.isNonExclusiveInteraction && ppr.guest.IsInteractionEnabled(d)).Select(d => d.defName))}], slave mode {psl.guest.slaveInteractionMode?.defName}");
+        }
+        if (sliderThingId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], sliderThingId) is ThingWithComps sb)
+        {
+            CompRefuelable? rc = sb.TryGetComp<CompRefuelable>();
+            Pawn? sp = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
+            if (podId >= 0 && ValueCodec.FindThing(Find.Maps[0], podId) is ThingWithComps spod)
+            {
+                Note($"summary: sliders pod steel {spod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}, steel on map {Find.Maps[0].listerThings.ThingsOfDef(ThingDefOf.Steel).Sum(x => x.stackCount)}");
+            }
+            Note($"summary: sliders fuel target {rc?.TargetFuelLevel:F1}, auto {rc?.allowAutoRefuel}, psyfocus {sp?.psychicEntropy?.TargetPsyfocus:F2}, limit {sp?.psychicEntropy?.limitEntropyAmount}");
         }
         if (dryadTreeId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], dryadTreeId) is ThingWithComps dtree)
         {
