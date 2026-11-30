@@ -18,6 +18,24 @@ namespace Multiplayer.Client
         public int mapTicks;
         public TimeSpeed timeSpeed = TimeSpeed.Normal;
 
+        // Часы карты в новой Compatibility (PatchingUtilities.SetupAsyncTime). Копия часов игры, обновляется перед тиком.
+        public TimeSlower slower = new TimeSlower();
+        public TimeSpeed timeSpeedInt = TimeSpeed.Normal;
+        public int gameStartAbsTickMap;
+
+        internal void Refresh()
+        {
+            TickManager? tm = Find.TickManager;
+            mapTicks = tm?.TicksGame ?? 0;
+            if (tm != null)
+            {
+                slower = tm.slower;
+                timeSpeedInt = tm.CurTimeSpeed;
+                timeSpeed = tm.CurTimeSpeed;
+                gameStartAbsTickMap = tm.gameStartAbsTick;
+            }
+        }
+
         public AsyncTimeComp(Map map)
         {
             this.map = map;
@@ -46,7 +64,7 @@ namespace Multiplayer.Client
                 comp = new AsyncTimeComp(map);
                 comps[map] = comp;
             }
-            comp.mapTicks = Find.TickManager?.TicksGame ?? 0;
+            comp.Refresh();
             return comp;
         }
 
@@ -61,7 +79,7 @@ namespace Multiplayer.Client
                     (dead ??= new List<Map>()).Add(pair.Key);
                     continue;
                 }
-                pair.Value.mapTicks = ticks;
+                pair.Value.Refresh();
             }
             if (dead != null)
             {
@@ -93,6 +111,9 @@ namespace Multiplayer.Client
     public static class Multiplayer
     {
         public static MultiplayerGame game = new MultiplayerGame();
+
+        /// <summary>Сериализация (Compatibility: MpSyncWorkers.HasSyncWorker).</summary>
+        public static SyncSerialization serialization = new SyncSerialization();
 
         /// <summary>Настройки сессии Multiplayer (IdeoTickOpt читает `GameComp.asyncTime`).</summary>
         public static Comp.MultiplayerGameComp GameComp => game.gameComp;

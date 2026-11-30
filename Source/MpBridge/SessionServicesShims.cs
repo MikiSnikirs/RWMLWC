@@ -513,6 +513,45 @@ namespace Multiplayer.Client
     public static class Sync
     {
         public static System.Collections.Generic.List<object> handlers = new System.Collections.Generic.List<object>();
+
+        /// <summary>
+        /// Поле по пути от объекта типа targetType (Compatibility: MpCompatPatchLoader, ReGrowth и др.).
+        /// Путь «instancePath/fieldName» — тот же, что у MP.RegisterSyncField(Type, string).
+        /// </summary>
+        public static global::Multiplayer.API.ISyncField Field(System.Type targetType, string instancePath, string fieldName) =>
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(targetType,
+                string.IsNullOrEmpty(instancePath) ? fieldName : instancePath + "/" + fieldName);
+    }
+
+    /// <summary>Поля Multiplayer, которые берёт Compatibility (VPE: ползунки пси-фокуса на своей панели).</summary>
+    public static class SyncFields
+    {
+        public static readonly global::Multiplayer.API.ISyncField SyncPsychicEntropyLimit =
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(RimWorld.Pawn_PsychicEntropyTracker), "limitEntropyAmount");
+
+        public static readonly global::Multiplayer.API.ISyncField SyncPsychicEntropyTargetFocus =
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(RimWorld.Pawn_PsychicEntropyTracker), "targetPsyfocus");
+    }
+
+    /// <summary>
+    /// Сериализация Multiplayer (Multiplayer.serialization). Compatibility спрашивает CanHandle, прежде чем
+    /// зарегистрировать свой обработчик типа; «не умеем» — она регистрирует свой, как с настоящим Multiplayer.
+    /// </summary>
+    public sealed class SyncSerialization
+    {
+        public bool CanHandle(global::Multiplayer.API.SyncType syncType) =>
+            RWMLWC.Client.Input.MpApi.MpApiImpl.HasWorkerFor(syncType.type);
+    }}
+
+namespace Multiplayer.Client.Compatibility
+{
+    /// <summary>
+    /// Настройки при старте игры, которые Multiplayer сверяет у хоста (Alpha Armoury). В RWMLWC набор модов и
+    /// настройки сверяются при входе целиком; регистрация ничего не делает.
+    /// </summary>
+    public static class StartupSettings
+    {
+        public static void Register(string name, System.Func<int> current, System.Func<int> options) { }
     }
 }
 
