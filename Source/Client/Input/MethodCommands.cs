@@ -236,7 +236,7 @@ public static class MethodCommands
             ValueCodec.TryPawnPart(instance, out pawn, out _);
         }
         Map? map = pawn?.MapHeld ?? (instance as BillStack)?.billGiver?.Map ?? (instance as Bill)?.Map
-            ?? (instance as Thing)?.MapHeld ?? (instance as Zone)?.Map ?? (instance as Area)?.Map
+            ?? (instance as Thing)?.MapHeld ?? (instance as ThingComp)?.parent?.MapHeld ?? (instance as Zone)?.Map ?? (instance as Area)?.Map
             ?? (instance is AutoSlaughterConfig slaughter ? Find.Maps.Find(m => m.autoSlaughterManager?.configs?.Contains(slaughter) == true) : null)
             ?? ((instance as StorageSettings)?.owner as Zone)?.Map ?? ((instance as StorageSettings)?.owner as Thing)?.MapHeld ?? Find.CurrentMap;
         if (map == null && Find.Maps.Count > 0)

@@ -46,6 +46,8 @@ public static class ValueCodec
     private const byte KSlotGroup = 28;
     private const byte KPlaySettings = 29;
     private const byte KAutoSlaughter = 30;
+    private const byte KThingComp = 31; // компонент вещи: номер вещи, номер компонента, тип (агент B, 30.11)
+    private const byte KGene = 32; // ген пешки: номер пешки, loadID гена
 
     // Чей это фильтр: зоны-склада, вещи с настройками хранения, счёта, политики.
     private const byte OwnerZone = 1;
@@ -394,6 +396,21 @@ public static class ValueCodec
                 string typeName = r.ReadString();
                 return FindPolicy(typeName, r.ReadInt32());
             }
+            case KThingComp:
+            {
+                int thingId = r.ReadInt32();
+                int index = r.ReadInt32();
+                string typeName = r.ReadString();
+                ThingWithComps? parent = (FindThing(map, thingId) ?? FindPawnAnywhere(thingId)) as ThingWithComps;
+                ThingComp? comp = parent != null && index >= 0 && index < parent.AllComps.Count ? parent.AllComps[index] : null;
+                return comp != null && comp.GetType().FullName == typeName ? comp : null;
+            }
+            case KGene:
+            {
+                Pawn? owner = FindPawnAnywhere(r.ReadInt32());
+                int loadId = r.ReadInt32();
+                return owner?.genes?.GenesListForReading.Find(g => g.loadID == loadId);
+            }
             case KPawnPart:
             {
                 Pawn? owner = FindPawnAnywhere(r.ReadInt32());
@@ -503,6 +520,24 @@ public static class ValueCodec
                 w.WriteByte(KBill);
                 w.WriteInt32(billOwner.thingIDNumber);
                 w.WriteInt32(billLoadId(bill));
+                return true;
+            case ThingComp comp when comp.parent != null:
+            {
+                int index = comp.parent.AllComps.IndexOf(comp);
+                if (index < 0)
+                {
+                    return false;
+                }
+                w.WriteByte(KThingComp);
+                w.WriteInt32(comp.parent.thingIDNumber);
+                w.WriteInt32(index);
+                w.WriteString(comp.GetType().FullName ?? "");
+                return true;
+            }
+            case Gene gene when gene.pawn != null:
+                w.WriteByte(KGene);
+                w.WriteInt32(gene.pawn.thingIDNumber);
+                w.WriteInt32(gene.loadID);
                 return true;
         }
         if (value != null && !Supports(value.GetType()) && TryPawnPart(value, out Pawn? owner, out string? fieldName))

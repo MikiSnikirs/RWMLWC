@@ -28,6 +28,14 @@ public static class FieldWatch
 
         /// <summary>Наблюдать только за этими полями (остальные — личные настройки вида, их не передаём).</summary>
         public HashSet<string>? only;
+
+        /// <summary>
+        /// Поля ползунка: их изменение отправляется, только пока ползунок тянут (dragging). Ползунок на кнопке
+        /// (Gizmo_Slider) каждый кадр пишет своё значение назад в объект — у закэшированной кнопки это старое
+        /// значение автора, и без этого условия оно перетирало бы изменение другого игрока.
+        /// </summary>
+        public HashSet<string>? dragOnly;
+        public Func<object?, bool>? dragging;
     }
 
     public struct State
@@ -37,6 +45,9 @@ public static class FieldWatch
         public HashSet<string>? only;
         public object? previousAmbient;
         public bool active;
+        public object? instance;
+        public HashSet<string>? dragOnly;
+        public Func<object?, bool>? dragging;
     }
 
     private static readonly Dictionary<MethodBase, Watch> watches = new Dictionary<MethodBase, Watch>();
@@ -48,21 +59,56 @@ public static class FieldWatch
     /// <summary>Объект, за которым сейчас наблюдает метод отрисовки (для меню, открытых из него).</summary>
     public static object? AmbientTarget => ambientTarget;
 
-    private static void Add(Type type, string method, Func<object?, object[], object?> target, params string[] only)
+    private static Watch? Add(Type type, string method, Func<object?, object[], object?> target, params string[] only)
     {
-        MethodInfo? found = AccessTools.Method(type, method);
+        MethodInfo? found = AccessTools.DeclaredMethod(type, method) ?? AccessTools.Method(type, method);
         if (found == null)
         {
             Log.Warning($"[RWMLWC] поля: не найден метод {type.FullName}.{method}");
-            return;
+            return null;
         }
-        watches[found] = new Watch
+        Watch watch = new Watch
         {
             key = type.FullName + "." + method,
             target = target,
             only = only.Length > 0 ? new HashSet<string>(only) : null,
         };
+        watches[found] = watch;
+        return watch;
     }
+
+    // ---------- ползунки на кнопках ----------
+
+    private static readonly MethodInfo? SliderDraggingGetter = AccessTools.PropertyGetter(typeof(Gizmo_Slider), "DraggingBar");
+    private static readonly AccessTools.FieldRef<Gizmo_SetFuelLevel, CompRefuelable> FuelComp = AccessTools.FieldRefAccess<Gizmo_SetFuelLevel, CompRefuelable>("refuelable");
+    private static readonly AccessTools.FieldRef<ActivityGizmo, Thing> ActivityThing = AccessTools.FieldRefAccess<ActivityGizmo, Thing>("thing");
+    private static readonly AccessTools.FieldRef<GeneGizmo_Resource, Gene_Resource> ResourceGene = AccessTools.FieldRefAccess<GeneGizmo_Resource, Gene_Resource>("gene");
+    private static readonly AccessTools.FieldRef<MechCarrierGizmo, CompMechCarrier> CarrierComp = AccessTools.FieldRefAccess<MechCarrierGizmo, CompMechCarrier>("carrier");
+    private static readonly AccessTools.FieldRef<PsychicEntropyGizmo, Pawn_PsychicEntropyTracker> EntropyTracker = AccessTools.FieldRefAccess<PsychicEntropyGizmo, Pawn_PsychicEntropyTracker>("tracker");
+
+    private static object? SliderTarget(object? gizmo) => gizmo switch
+    {
+        Gizmo_SetFuelLevel fuel => FuelComp(fuel),
+        ActivityGizmo activity => ActivityThing(activity)?.TryGetComp<CompActivity>(),
+        GeneGizmo_Resource resource => ResourceGene(resource),
+        _ => null, // ползунки модов — пока не наблюдаются
+    };
+
+    private static bool SliderDragging(object? gizmo)
+    {
+        try
+        {
+            return gizmo != null && SliderDraggingGetter != null && (bool)SliderDraggingGetter.Invoke(gizmo, null);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // Последнее отправленное значение поля ползунка: пока его тянут, кнопка пишет значение каждый кадр,
+    // а команда исполнится через несколько тиков — одно и то же значение отправляется один раз.
+    private static readonly Dictionary<(object target, string field), object?> dragSent = new Dictionary<(object, string), object?>();
 
     private static void RegisterAll()
     {
@@ -90,6 +136,22 @@ public static class FieldWatch
         // Текстовые буферы полей ввода (uiMax…Buffer) — личное дело окна, их не передаём.
         Add(typeof(Dialog_AutoSlaughter), "DoAnimalRow", (_, args) => args[1] as AutoSlaughterConfig,
             "maxTotal", "maxMales", "maxMalesYoung", "maxFemales", "maxFemalesYoung", "allowSlaughterPregnant", "allowSlaughterBonded");
+        // Ползунки и переключатели на кнопках (агент B, 30.11; issue Multiplayer #798 «Target fuel level not synced»):
+        // уровень топлива и «автозаправка», порог и «подавление» активности (Anomaly), целевой запас ресурса гена
+        // (гемоген и т. п.) — пишутся прямо из GizmoOnGUI, мимо нажатия кнопки.
+        Watch? slider = Add(typeof(Gizmo_Slider), nameof(Gizmo_Slider.GizmoOnGUI), (instance, _) => SliderTarget(instance),
+            "configuredTargetFuelLevel", "allowAutoRefuel", "suppressIfAbove", "suppressionEnabled", "targetValue", "hemogenPacksAllowed");
+        if (slider != null)
+        {
+            slider.dragOnly = new HashSet<string> { "configuredTargetFuelLevel", "suppressIfAbove", "targetValue" };
+            slider.dragging = SliderDragging;
+        }
+        // Горячая клавиша «автозаправка» — в переопределении GizmoOnGUI до вызова базового.
+        Add(typeof(Gizmo_SetFuelLevel), nameof(Gizmo_SetFuelLevel.GizmoOnGUI), (instance, _) => instance is Gizmo_SetFuelLevel fuel ? FuelComp(fuel) : null, "allowAutoRefuel");
+        // Запас носителя мехов (Biotech) и целевой пси-фокус с ограничителем энтропии (Royalty).
+        Add(typeof(MechCarrierGizmo), nameof(MechCarrierGizmo.GizmoOnGUI), (instance, _) => instance is MechCarrierGizmo carrier ? CarrierComp(carrier) : null, "maxToFill");
+        Add(typeof(PsychicEntropyGizmo), nameof(PsychicEntropyGizmo.GizmoOnGUI), (instance, _) => instance is PsychicEntropyGizmo entropy ? EntropyTracker(entropy) : null,
+            "targetPsyfocus", "limitEntropyAmount");
     }
 
     // ---------- наблюдение ----------
@@ -133,7 +195,7 @@ public static class FieldWatch
     // Сравнить с запомненным; изменения вернуть назад и отправить командами.
     // Все изменения одного объекта уходят вместе или не уходят вовсе: поля бывают связаны
     // (способ хранения в счёте и склад для него).
-    private static void SendChanges(object target, object?[] before, HashSet<string>? only = null)
+    private static void SendChanges(object target, object?[] before, HashSet<string>? only = null, HashSet<string>? silent = null, HashSet<string>? deduplicate = null)
     {
         List<(byte depth, FieldInfo field)> fields = FieldsOf(target.GetType());
         List<PacketWriter>? commands = null;
@@ -152,9 +214,17 @@ public static class FieldWatch
                 continue;
             }
             field.SetValue(target, before[i]); // игру меняет только команда
-            if (failed != null)
+            if (failed != null || (silent != null && silent.Contains(field.Name)))
             {
-                continue;
+                continue; // поле ползунка, который не тянут: кнопка лишь повторила своё значение
+            }
+            if (deduplicate != null && deduplicate.Contains(field.Name))
+            {
+                if (dragSent.TryGetValue((target, field.Name), out object? sent) && Equals(sent, now))
+                {
+                    continue;
+                }
+                dragSent[(target, field.Name)] = now;
             }
             map ??= MethodCommands.MapFor(target);
             if (map == null)
@@ -225,6 +295,9 @@ public static class FieldWatch
         __state.target = target;
         __state.before = Snapshot(target);
         __state.only = watch.only;
+        __state.instance = __instance;
+        __state.dragOnly = watch.dragOnly;
+        __state.dragging = watch.dragging;
         __state.previousAmbient = ambientTarget;
         ambientTarget = watch.only == null ? target : ambientTarget; // меню под наблюдением — только для объектов целиком
     }
@@ -238,7 +311,19 @@ public static class FieldWatch
         ambientTarget = __state.previousAmbient;
         try
         {
-            SendChanges(__state.target, __state.before, __state.only);
+            if (__state.dragOnly == null)
+            {
+                SendChanges(__state.target, __state.before, __state.only);
+            }
+            else if (__state.dragging != null && __state.dragging(__state.instance))
+            {
+                SendChanges(__state.target, __state.before, __state.only, deduplicate: __state.dragOnly);
+            }
+            else
+            {
+                dragSent.Clear();
+                SendChanges(__state.target, __state.before, __state.only, silent: __state.dragOnly);
+            }
         }
         catch (Exception ex)
         {
@@ -266,6 +351,20 @@ public static class FieldWatch
                 SendChanges(target, before);
             }
         };
+    }
+
+    /// <summary>Для тестовых сценариев: выполнить body так, как его выполнил бы метод отрисовки method объекта instance (с теми же правилами наблюдения).</summary>
+    public static void RunAsDrawn(MethodBase method, object instance, Action body)
+    {
+        Prefix(method, instance, Array.Empty<object>(), out State state);
+        try
+        {
+            body();
+        }
+        finally
+        {
+            Finalizer(state);
+        }
     }
 
     /// <summary>Для тестовых сценариев: выполнить действие так, как его выполнил бы наблюдаемый метод отрисовки.</summary>
