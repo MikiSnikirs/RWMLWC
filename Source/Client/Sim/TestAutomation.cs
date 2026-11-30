@@ -2866,7 +2866,7 @@ public static class TestAutomation
     private static int craftPart;
     private static int craftParts = 1;
     private static int craftRecipesPerBench = 3;
-    private static int craftExtraPawns = 10;
+    private static int craftExtraPawns = 25;
     private static readonly List<(int bench, string recipe)> craftBills = new List<(int, string)>();
 
     /// <summary>
@@ -2920,6 +2920,12 @@ public static class TestAutomation
                     GenSpawn.Spawn(bench, c, map, Rot4.North, WipeMode.Vanish);
                     CompRefuelable? fuel = bench.TryGetComp<CompRefuelable>();
                     fuel?.Refuel(fuel.GetFuelCountToFullyRefuel());
+                    // unlimitedPower питает только подключённое к сети; станок без провода включаем сами (t111a: 172 заказа ждали энергию).
+                    CompPowerTrader? power = bench.TryGetComp<CompPowerTrader>();
+                    if (power != null)
+                    {
+                        power.PowerOn = true;
+                    }
                     IntVec3 drop = bench.def.hasInteractionCell ? bench.InteractionCell : c;
                     foreach (var (r, ing) in recipes)
                     {
@@ -2946,6 +2952,8 @@ public static class TestAutomation
                 break;
             }
         }
+        HashSet<WorkTypeDef> craftWorkTypes = new HashSet<WorkTypeDef>(DefDatabase<WorkGiverDef>.AllDefsListForReading
+            .Where(w => w.fixedBillGiverDefs != null && w.fixedBillGiverDefs.Count > 0 && w.workType != null).Select(w => w.workType));
         for (int i = 0; i < craftExtraPawns; i++)
         {
             Pawn p = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
@@ -2954,11 +2962,12 @@ public static class TestAutomation
         foreach (Pawn p in map.mapPawns.FreeColonistsSpawned)
         {
             p.workSettings?.EnableAndInitialize();
+            // Только работы за станками (t111b: со всеми работами за 6000 тиков до 183 заказов очередь не дошла).
             foreach (WorkTypeDef w in DefDatabase<WorkTypeDef>.AllDefsListForReading)
             {
                 if (!p.WorkTypeIsDisabled(w))
                 {
-                    p.workSettings!.SetPriority(w, 1);
+                    p.workSettings!.SetPriority(w, craftWorkTypes.Contains(w) ? 1 : 0);
                 }
             }
         }
@@ -3038,7 +3047,65 @@ public static class TestAutomation
                 int d = g.Count(x => x.bill.repeatCount == 0);
                 Note($"crafting: mod {g.Key}: bills {g.Count()}, done {d}" + (d < g.Count() ? " — not done: " + string.Join(", ", g.Where(x => x.bill.repeatCount != 0).Select(x => x.bench.def.defName + "/" + x.bill.recipe.defName).Take(12)) : ""));
             }
+            Dictionary<string, int> reasons = new Dictionary<string, int>();
+            foreach (var (bench, bill) in bills.Where(x => x.bill.repeatCount != 0))
+            {
+                string why = CraftWhyNot(map, bench, bill);
+                reasons[why.Split(':')[0]] = reasons.TryGetValue(why.Split(':')[0], out int n) ? n + 1 : 1;
+                Note($"crafting: why {bench.def.defName}/{bill.recipe.defName}: {why}");
+            }
+            Note($"crafting: why summary: {string.Join("; ", reasons.OrderByDescending(kv => kv.Value).Select(kv => kv.Key + "=" + kv.Value))}");
         }
+    }
+
+    /// <summary>
+    /// Почему заказ не выполнен — только по чтению состояния, без поиска работы (он трогает резервы и Rand).
+    /// Первое слово — вид причины для сводки.
+    /// </summary>
+    private static string CraftWhyNot(Map map, Thing bench, Bill_Production bill)
+    {
+        if (bill.suspended)
+        {
+            return "suspended";
+        }
+        if (map.mapPawns.FreeColonistsSpawned.Any(p => p.CurJob != null && p.CurJob.bill == bill))
+        {
+            return "working: a colonist is on it now";
+        }
+        if (bench is Building_WorkTable wt && !wt.CurrentlyUsableForBills())
+        {
+            CompRefuelable? fuel = bench.TryGetComp<CompRefuelable>();
+            CompPowerTrader? power = bench.TryGetComp<CompPowerTrader>();
+            return $"unusable: fuel={(fuel == null ? "-" : fuel.HasFuel.ToString())}, power={(power == null ? "-" : power.PowerOn.ToString())}, afterFueling={wt.UsableForBillsAfterFueling()}";
+        }
+        if (!bill.recipe.AvailableNow)
+        {
+            return "recipe-unavailable: AvailableNow=false";
+        }
+        List<WorkGiverDef> givers = DefDatabase<WorkGiverDef>.AllDefsListForReading.Where(w => w.fixedBillGiverDefs != null && w.fixedBillGiverDefs.Contains(bench.def)).ToList();
+        if (givers.Count == 0)
+        {
+            return "no-workgiver: no WorkGiverDef lists this bench";
+        }
+        List<Pawn> workers = map.mapPawns.FreeColonistsSpawned.Where(p => givers.Any(w => p.workSettings != null && p.workSettings.WorkIsActive(w.workType) && !p.WorkTypeIsDisabled(w.workType))).ToList();
+        if (workers.Count == 0)
+        {
+            return $"no-worker: work {string.Join(",", givers.Select(w => w.workType.defName).Distinct())} disabled for all";
+        }
+        if (bill.recipe.workSkill != null && workers.All(p => !bill.recipe.PawnSatisfiesSkillRequirements(p)))
+        {
+            return "skill: nobody satisfies skill requirements";
+        }
+        int nextSearch = HarmonyLib.Traverse.Create(bill).Field("nextTickToSearchForIngredients").GetValue<int>();
+        if (nextSearch > 0)
+        {
+            return $"ingredients: search failed (next search tick {nextSearch}), filter: {string.Join(",", bill.recipe.ingredients.Select(i => i.filter.Summary))}";
+        }
+        if (map.reservationManager.IsReservedByAnyoneOf(bench, Faction.OfPlayer))
+        {
+            return "bench-reserved: busy with another bill";
+        }
+        return "not-reached: never searched (no time or never picked)";
     }
 
     // --- сценарий vehiclecaravan: караван с машиной и посадка группы ---
