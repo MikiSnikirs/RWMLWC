@@ -112,7 +112,9 @@ public sealed class MpApiImpl : IAPI
         return RegisterSyncMethod((MethodInfo)method, argTypes!);
     }
 
-    public ISyncMethod RegisterSyncMethod(MethodInfo method, SyncType[] argTypes) => MpSync.Add(new ApiMethod(method, argTypes));
+    public ISyncMethod RegisterSyncMethod(MethodInfo method, SyncType[] argTypes) =>
+        MpSync.Add(new ApiMethod(method ?? throw new ArgumentNullException(nameof(method),
+            "RegisterSyncMethod: метод не найден (null) — вероятно, у мода другая версия, чем ждёт модуль совместимости"), argTypes));
 
     public ISyncMethod RegisterSyncMethodLambda(Type parentType, string parentMethod, int lambdaOrdinal, Type[]? parentArgs = null, ParentMethodType parentMethodType = ParentMethodType.Normal) =>
         MpSync.Add(new ApiMethod(Lambdas.GetLambda(parentType, parentMethod, ToHarmony(parentMethodType), parentArgs, lambdaOrdinal), null));
