@@ -30,6 +30,7 @@ param(
     [string]$LanguageC2 = '',
     [int]$RejoinDelaySec = 600, # -Scenario rejoin: how long c1 plays alone after c2 quits
     [int]$RejoinTicks = 3000,   # -Scenario rejoin: ticks c2 plays after coming back
+    [string]$RejoinScenario = 'none', # -Scenario rejoin: scenario of the first part (both clients; c1 issues its steps)
     [string[]]$ExtraArm = @(),  # extra key=value lines for every client's arm file, e.g. caravantest=1   # game language folder for c2 only, e.g. English (players with different languages)
     [switch]$NoBuild,
     [string]$ModsConfig = '',   # TST-054: ModsConfig.xml of a mod pack (tools/mods_order.py) instead of vanilla + RWMLWC
@@ -191,7 +192,7 @@ for ($c = 1; $c -le $Clients; $c++) {
     }
     if ($Scenario -eq 'rejoin') {
         # c1 plays long and serves the world; c2 plays $Ticks, quits, and later comes back from the main menu.
-        $armScenario = 'none'
+        $armScenario = $RejoinScenario
         if ($c -eq 1) { $armTicks = $HostTicks; $extra = @('snapsender=1') }
     }
     if ($Scenario -eq 'squads') {
