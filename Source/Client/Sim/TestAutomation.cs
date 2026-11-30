@@ -597,6 +597,12 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 550, "vehicles: board choose", () => Note($"vehicles: board: menu first option sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
             sessionSteps.Enqueue((startTick + 1300, "vehicles: draft", VehiclesDraft));
             sessionSteps.Enqueue((startTick + 1450, "vehicles: drive", VehiclesDrive));        }
+        if (cfg.scenario == "vehiclechaos")
+        {
+            // Машины всех аддонов VF и случайные приказы у ОБОИХ клиентов (не у одного автора): расписание —
+            // своё у каждого, по локальному генератору (в симуляцию не попадает, команды идут через сервер).
+            VehicleChaosSchedule(startTick, cfg.ticks);
+        }
         if (cfg.issuer && cfg.scenario == "rightclick")
         {
             sessionSteps.Enqueue((startTick + 300, "rightclick: draft", GizmoDraft));
@@ -1365,6 +1371,9 @@ public static class TestAutomation
                     break;
                 case "vehicles":
                     VehiclesSpawn();
+                    break;
+                case "vehiclechaos":
+                    VehiclesSpawn(8, perMod: true, crew: true);
                     break;
                 case "ritual":
                     ritualStart = Find.TickManager.TicksGame;
@@ -2617,8 +2626,11 @@ public static class TestAutomation
 
     private static List<Pawn> Vehicles(Map map) => vehicleIds.Select(id => ValueCodec.FindThing(map, id) as Pawn).Where(p => p != null && p.Spawned).Select(p => p!).ToList();
 
-    /// <summary>У всех в тике: две наземные машины (первые по defName VehicleDef с типом Land) с полным баком.</summary>
-    private static void VehiclesSpawn()
+    /// <summary>
+    /// У всех в тике: наземные машины (VehicleDef с типом Land, по defName) с полным баком. perMod — сначала по одной
+    /// из каждого мода (аддоны VF), затем остальные.
+    /// </summary>
+    private static void VehiclesSpawn(int count = 2, bool perMod = false, bool crew = false)
     {
         Map map = Find.Maps[0];
         System.Type? vdefType = HarmonyLib.AccessTools.TypeByName("Vehicles.VehicleDef");
@@ -2634,12 +2646,17 @@ public static class TestAutomation
             .OrderBy(d => d.defName).ToList();
         System.Reflection.MethodInfo? gen = HarmonyLib.AccessTools.Method(spawner, "GenerateVehicle", new[] { vdefType, typeof(Faction) });
         IntVec3 center = map.Center + new IntVec3(8, 0, -8);
-        foreach (ThingDef def in defs.Take(2))
+        if (perMod)
+        {
+            List<ThingDef> firsts = defs.GroupBy(d => d.modContentPack?.PackageId ?? "").Select(g => g.First()).ToList();
+            defs = firsts.Concat(defs.Except(firsts)).ToList();
+        }
+        foreach (ThingDef def in defs.Take(count))
         {
             try
             {
                 Pawn vehicle = (Pawn)gen!.Invoke(null, new object[] { def, Faction.OfPlayer })!;
-                IntVec3 cell = CellFinder.RandomClosewalkCellNear(center + new IntVec3(vehicleIds.Count * 6, 0, 0), map, 4);
+                IntVec3 cell = CellFinder.RandomClosewalkCellNear(center + new IntVec3((vehicleIds.Count % 4) * 7, 0, (vehicleIds.Count / 4) * -8), map, 4);
                 GenSpawn.Spawn(vehicle, cell, map);
                 foreach (ThingComp comp in vehicle.AllComps)
                 {
@@ -2647,7 +2664,8 @@ public static class TestAutomation
                     refuel?.Invoke(comp, new object[] { 10000f });
                 }
                 vehicleIds.Add(vehicle.thingIDNumber);
-                Note($"vehicles: spawned {def.defName} ({def.modContentPack?.Name}) id {vehicle.thingIDNumber} at {cell}");
+                string crewNote = crew ? VehicleCrew(vehicle) : "";
+                Note($"vehicles: spawned {def.defName} ({def.modContentPack?.Name}) id {vehicle.thingIDNumber} at {cell}{crewNote}");
             }
             catch (Exception ex)
             {
@@ -2658,6 +2676,33 @@ public static class TestAutomation
         {
             Note("vehicles: no land vehicle defs");
         }
+    }
+
+    /// <summary>
+    /// У всех в тике: новые колонисты садятся в машину (VehiclePawn.TryAddPawn), пока её нельзя призвать (CanDraft),
+    /// не больше 4 — иначе машину без экипажа нельзя призвать и случайные приказы ничего не делают.
+    /// </summary>
+    private static string VehicleCrew(Pawn vehicle)
+    {
+        System.Reflection.MethodInfo? add = HarmonyLib.AccessTools.Method(vehicle.GetType(), "TryAddPawn", new[] { typeof(Pawn) });
+        System.Reflection.MethodInfo? canDraft = HarmonyLib.AccessTools.Method(vehicle.GetType(), "CanDraft", System.Type.EmptyTypes);
+        if (add == null || canDraft == null)
+        {
+            return ", crew: no VF API";
+        }
+        bool Ready() => ((AcceptanceReport)canDraft.Invoke(vehicle, null)!).Accepted;
+        int added = 0;
+        while (added < 4 && !Ready())
+        {
+            Pawn p = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
+            if (!(bool)add.Invoke(vehicle, new object[] { p })!)
+            {
+                p.Destroy();
+                break;
+            }
+            added++;
+        }
+        return $", crew {added}, canDraft={Ready()}";
     }
 
     /// <summary>Только у автора: колонист призван, правый щелчок по машине, в меню — пункт с именем машины (посадка).</summary>
@@ -2756,6 +2801,210 @@ public static class TestAutomation
         FloatMenuOption? go = options.FirstOrDefault(o => o.isGoto && !o.Disabled);
         string confirmed = ConfirmVehicleOrientation(go);
         Note($"vehicles: group drive to {cell}: options [{string.Join(" | ", options.Select(o => o.Label))}], {confirmed}, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    // --- сценарий vehiclechaos: случайные приказы машинам от обоих игроков ---
+
+    private static System.Random? chaosRng;
+
+    /// <summary>
+    /// Расписание случайных действий этого клиента: каждые 25–125 тиков одно из — призвать/отпустить машину, ехать
+    /// в случайную клетку (одна или группа), посадить колониста (правый щелчок, затем первый пункт меню), кнопка
+    /// машины (двигатель, высадка), прыжок камеры к машине. Зерно — локальное, пишется в журнал.
+    /// </summary>
+    private static void VehicleChaosSchedule(int startTick, int runTicks)
+    {
+        int seed = Environment.TickCount ^ System.Diagnostics.Process.GetCurrentProcess().Id;
+        chaosRng = new System.Random(seed);
+        Note($"vehiclechaos: local seed {seed}");
+        List<(int tick, string name, Action act)> plan = new List<(int, string, Action)>();
+        int t = startTick + 200 + chaosRng.Next(0, 120);
+        int end = startTick + Math.Max(600, runTicks - 300);
+        while (t < end)
+        {
+            int kind = chaosRng.Next(0, 100);
+            if (kind < 12)
+            {
+                plan.Add((t, "vehiclechaos: draft", ChaosDraft));
+            }
+            else if (kind < 50)
+            {
+                plan.Add((t, "vehiclechaos: drive", () => ChaosDrive(false)));
+            }
+            else if (kind < 62)
+            {
+                plan.Add((t, "vehiclechaos: group drive", () => ChaosDrive(true)));
+            }
+            else if (kind < 70)
+            {
+                plan.Add((t, "vehiclechaos: board click", ChaosBoard));
+                plan.Add((t + 90 + chaosRng.Next(0, 60), "vehiclechaos: board choose", () => Note($"vehiclechaos: board choose sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
+            }
+            else if (kind < 85)
+            {
+                plan.Add((t, "vehiclechaos: gizmo", ChaosGizmo));
+            }
+            else
+            {
+                plan.Add((t, "vehiclechaos: camera", ChaosCamera));
+            }
+            t += 25 + chaosRng.Next(0, 100);
+        }
+        foreach (var step in plan.OrderBy(p => p.tick))
+        {
+            sessionSteps.Enqueue(step);
+        }
+        Note($"vehiclechaos: planned {plan.Count} actions until tick {end}");
+    }
+
+    private static Pawn? ChaosVehicle(Map map, Func<Pawn, bool>? where = null)
+    {
+        List<Pawn> vs = Vehicles(map).Where(v => where == null || where(v)).ToList();
+        return vs.Count == 0 ? null : vs[chaosRng!.Next(vs.Count)];
+    }
+
+    private static void ChaosDraft()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Pawn? v = ChaosVehicle(map);
+        if (v == null)
+        {
+            Note("vehiclechaos: draft: no vehicle");
+            return;
+        }
+        SelectOnly(v);
+        bool sent = GizmoCommands.SendClick(map, v, g => g is Command_Toggle tg && tg.hotKey == KeyBindingDefOf.Command_ColonistDraft);
+        Note($"vehiclechaos: draft toggle {v.LabelShort} (was {v.Drafted}) sent={sent}");
+    }
+
+    private static void ChaosDrive(bool group)
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> drafted = Vehicles(map).Where(v => v.Drafted).ToList();
+        if (drafted.Count == 0)
+        {
+            ChaosDraft();
+            return;
+        }
+        List<Pawn> pick = group
+            ? drafted.OrderBy(_ => chaosRng!.Next()).Take(Math.Min(drafted.Count, 2 + chaosRng!.Next(0, 2))).ToList()
+            : new List<Pawn> { drafted[chaosRng!.Next(drafted.Count)] };
+        Find.Selector.ClearSelection();
+        foreach (Pawn v in pick)
+        {
+            Find.Selector.Select(v, playSound: false, forceDesignatorDeselect: false);
+        }
+        IntVec3 target = pick[0].Position + new IntVec3(chaosRng.Next(-25, 26), 0, chaosRng.Next(-25, 26));
+        target = target.ClampInsideMap(map);
+        IntVec3 cell = CellFinder.StandableCellNear(target, map, 8f);
+        if (!cell.IsValid)
+        {
+            Note($"vehiclechaos: drive: no standable cell near {target}");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        string confirmed;
+        if (group && pick.Count > 1)
+        {
+            // Как у игрока: при выделении нескольких машин правый щелчок VF перехватывает сам (патч
+            // MultiselectGotoDraggingBlocked) и сразу начинает расстановку всех выделенных. Пункт меню из
+            // GetSingleOption для группы VF не использует: его список очищается до выбора (падение в Init).
+            confirmed = StartGroupOrientation(pick, cell);
+        }
+        else
+        {
+            List<FloatMenuOption> options = FloatMenuMakerMap.GetOptions(pick, cell.ToVector3Shifted(), out FloatMenuContext _);
+            confirmed = ConfirmVehicleOrientation(FloatMenuMakerMap.GetAutoTakeOption(options));
+        }
+        Note($"vehiclechaos: drive [{string.Join(",", pick.Select(p => p.LabelShort))}] to {cell}: {confirmed}, sent={LockstepClient.CommandsSent - before}; rotations now [{string.Join(",", Vehicles(map).Select(v => v.LabelShort + ":" + v.Rotation.ToStringHuman()))}]");
+    }
+
+    private static void ChaosBoard()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Pawn? v = ChaosVehicle(map);
+        List<Pawn> colonists = map.mapPawns.FreeColonistsSpawned.Where(p => !vehicleIds.Contains(p.thingIDNumber)).ToList();
+        if (v == null || colonists.Count == 0)
+        {
+            Note("vehiclechaos: board: nothing to board");
+            return;
+        }
+        Pawn c = colonists[chaosRng!.Next(colonists.Count)];
+        SelectOnly(c);
+        if (!c.Drafted)
+        {
+            GizmoCommands.SendClick(map, c, g => g is Command_Toggle tg && tg.hotKey == KeyBindingDefOf.Command_ColonistDraft);
+        }
+        MapClickCommands.Send(map, v.DrawPos);
+        Note($"vehiclechaos: board: {c.LabelShort} right click on {v.LabelShort}");
+    }
+
+    private static void ChaosGizmo()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Pawn? v = ChaosVehicle(map);
+        if (v == null)
+        {
+            Note("vehiclechaos: gizmo: no vehicle");
+            return;
+        }
+        SelectOnly(v);
+        // Только кнопки без окон: двигатель, высадка всех/одного. Окна (груз, цели турели) — не здесь.
+        string[] safe = { "engine", "unload", "двигател", "высад" };
+        List<Command> cmds = v.GetGizmos().OfType<Command>()
+            .Where(cmd => !(cmd is Command_Toggle tg && tg.hotKey == KeyBindingDefOf.Command_ColonistDraft))
+            .Where(cmd => cmd.defaultLabel != null && safe.Any(s => cmd.defaultLabel.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0))
+            .ToList();
+        if (cmds.Count == 0)
+        {
+            Note($"vehiclechaos: gizmo: {v.LabelShort} has no safe gizmo");
+            return;
+        }
+        Command pick = cmds[chaosRng!.Next(cmds.Count)];
+        bool sent = GizmoCommands.SendClick(map, v, g => g == pick);
+        Note($"vehiclechaos: gizmo {v.LabelShort} '{pick.defaultLabel}' sent={sent}");
+    }
+
+    private static void ChaosCamera()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        Pawn? v = ChaosVehicle(map);
+        if (v != null)
+        {
+            CameraJumper.TryJump(v);
+            Note($"vehiclechaos: camera to {v.LabelShort}");
+        }
+    }
+
+    /// <summary>Расстановка группы машин (VehicleOrientationController.StartOrienting(List)) и подтверждение, как у игрока.</summary>
+    private static string StartGroupOrientation(List<Pawn> vehicles, IntVec3 cell)
+    {
+        System.Type? ctrl = HarmonyLib.AccessTools.TypeByName("Vehicles.VehicleOrientationController");
+        System.Type? vp = HarmonyLib.AccessTools.TypeByName("Vehicles.VehiclePawn");
+        if (ctrl == null || vp == null)
+        {
+            return "no VF types";
+        }
+        System.Type listType = typeof(List<>).MakeGenericType(vp);
+        System.Reflection.MethodInfo? start = HarmonyLib.AccessTools.Method(ctrl, "StartOrienting", new[] { listType, typeof(IntVec3), typeof(IntVec3) });
+        if (start == null)
+        {
+            return "no StartOrienting(List)";
+        }
+        System.Collections.IList list = (System.Collections.IList)Activator.CreateInstance(listType)!;
+        foreach (Pawn v in vehicles)
+        {
+            list.Add(v);
+        }
+        start.Invoke(null, new object[] { list, cell, cell });
+        object? inst = HarmonyLib.AccessTools.Property(ctrl, "Instance")?.GetValue(null) ?? HarmonyLib.AccessTools.Field(ctrl, "instance")?.GetValue(null);
+        System.Reflection.MethodInfo? confirm = HarmonyLib.AccessTools.Method(ctrl, "ConfirmOrientation");
+        if (inst == null || confirm == null)
+        {
+            return "no orientation controller";
+        }
+        confirm.Invoke(inst, null);
+        return "group orientation confirmed";
     }
 
     /// <summary>Выбрать пункт «ехать» (открывает расстановку VF) и сразу подтвердить её, как отпускание правой кнопки.</summary>
