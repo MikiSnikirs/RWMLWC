@@ -471,7 +471,7 @@ public sealed class Session
             if (why != null)
             {
                 _log($"отказ {connection.Remote} ({hello.PlayerName}): {why}");
-                connection.Send(new RejectMessage { Reason = RejectReason.Other, Detail = why });
+                connection.Send(new RejectMessage { Reason = RejectReason.NoWorld, Detail = why });
                 connection.Close("отказ: " + why);
                 return;
             }
@@ -959,7 +959,7 @@ public sealed class Session
         }
         else
         {
-            return "на сервере ещё нет мира: первым должен войти игрок с загруженным сейвом";
+            return "на сервере ещё нет мира: первым должен войти игрок со своим миром (загруженный сейв или новая колония)";
         }
         if (tick != TickUpTo)
         {
