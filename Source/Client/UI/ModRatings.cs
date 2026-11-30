@@ -225,11 +225,15 @@ public sealed class Dialog_ModRatings : ModWindow
     }
 }
 
-/// <summary>Кнопка «Совместимость с RWMLWC» на экране модов — слева от «Сохранить изменения».</summary>
+/// <summary>
+/// Кнопка «Совместимость с RWMLWC» на экране модов — слева от «Сохранить изменения». Обрабатывается до окна:
+/// в конце DoWindowContents игра ставит невидимую кнопку на всё окно (снять выделение мода), и щелчок до кнопки,
+/// нарисованной после, не доходил — работала только подсказка. Ничего другого окно в этом месте не рисует.
+/// </summary>
 [HarmonyPatch(typeof(Page_ModsConfig), nameof(Page_ModsConfig.DoWindowContents))]
 internal static class Patch_PageModsConfig_RatingsButton
 {
-    private static void Postfix(Rect rect)
+    private static void Prefix(Rect rect)
     {
         Rect b = new Rect(rect.x + rect.width - 200f - 10f - 230f, rect.y + rect.height - 30f, 230f, 30f);
         if (Widgets.ButtonText(b, "Совместимость с RWMLWC"))
