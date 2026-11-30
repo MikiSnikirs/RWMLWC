@@ -89,6 +89,7 @@ internal static class VehicleFrameworkCompat
             {
                 Log.Warning("[RWMLWC] Vehicle Framework: не найден VehiclePawn.Tick — в сессии машины не поворачиваются");
             }
+            VehicleCaravanSync.Install(RwmlwcMod.HarmonyInstance);
             Log.Message("[RWMLWC] Vehicle Framework: приказы машинам «ехать сюда» — командой");
         }
         catch (Exception ex)

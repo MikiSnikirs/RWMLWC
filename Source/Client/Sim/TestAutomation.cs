@@ -597,6 +597,24 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 550, "vehicles: board choose", () => Note($"vehicles: board: menu first option sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
             sessionSteps.Enqueue((startTick + 1300, "vehicles: draft", VehiclesDraft));
             sessionSteps.Enqueue((startTick + 1450, "vehicles: drive", VehiclesDrive));        }
+        if (cfg.issuer && cfg.scenario == "vehiclecaravan")
+        {
+            // VF: караван с машиной (окно «Сформировать караван», рассадка, «Отправить») и посадка группы пешек
+            // в машину через меню (FloatMenuMulti). В Multiplayer оба расходились.
+            sessionSteps.Enqueue((startTick + 200, "vehiclecaravan: group board", VcGroupBoard));
+            sessionSteps.Enqueue((startTick + 600, "vehiclecaravan: group board choose", () => Note($"vehiclecaravan: group board choose sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
+            sessionSteps.Enqueue((startTick + 1200, "vehiclecaravan: open form", VcOpenForm));
+            sessionSteps.Enqueue((startTick + 1350, "vehiclecaravan: send", VcSend));
+            sessionSteps.Enqueue((startTick + 1500, "vehiclecaravan: confirm", VcConfirm));
+        }
+        if (cfg.scenario == "vehiclecaravan")
+        {
+            sessionSteps.Enqueue((startTick + 900, "vehiclecaravan: state 1", () => VcState("after group board")));
+            sessionSteps.Enqueue((startTick + 2400, "vehiclecaravan: state 2", () => VcState("after send")));
+            sessionSteps.Enqueue((startTick + 3800, "vehiclecaravan: state 3", () => VcState("tick +3800")));
+            sessionSteps.Enqueue((startTick + 5500, "vehiclecaravan: state 4", () => VcState("tick +5500")));
+            sessionSteps.Enqueue((startTick + 7700, "vehiclecaravan: state 5", () => VcState("tick +7700")));
+        }
         if (cfg.scenario == "vehiclechaos")
         {
             // Машины всех аддонов VF и случайные приказы у ОБОИХ клиентов (не у одного автора): расписание —
@@ -1374,6 +1392,9 @@ public static class TestAutomation
                     break;
                 case "vehiclechaos":
                     VehiclesSpawn(8, perMod: true, crew: true);
+                    break;
+                case "vehiclecaravan":
+                    VehiclesSpawn(2, perMod: false, crew: false);
                     break;
                 case "ritual":
                     ritualStart = Find.TickManager.TicksGame;
@@ -2801,6 +2822,136 @@ public static class TestAutomation
         FloatMenuOption? go = options.FirstOrDefault(o => o.isGoto && !o.Disabled);
         string confirmed = ConfirmVehicleOrientation(go);
         Note($"vehicles: group drive to {cell}: options [{string.Join(" | ", options.Select(o => o.Label))}], {confirmed}, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    // --- сценарий vehiclecaravan: караван с машиной и посадка группы ---
+
+    private static Dialog_FormCaravan? vcDialog;
+
+    /// <summary>Только у автора: три свободных колониста выделены, меню группы VF на первой машине.</summary>
+    private static void VcGroupBoard()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        List<Pawn> vs = Vehicles(map);
+        List<Pawn> group = map.mapPawns.FreeColonistsSpawned.Where(p => !vehicleIds.Contains(p.thingIDNumber)).OrderBy(p => p.thingIDNumber).Take(3).ToList();
+        if (vs.Count == 0 || group.Count < 2)
+        {
+            Note("vehiclecaravan: group board: nothing to board");
+            return;
+        }
+        Find.Selector.ClearSelection();
+        foreach (Pawn p in group)
+        {
+            Find.Selector.Select(p, playSound: false, forceDesignatorDeselect: false);
+        }
+        System.Reflection.MethodInfo? m = HarmonyLib.AccessTools.Method(vs[0].GetType(), "MultiplePawnFloatMenuOptions");
+        int before = LockstepClient.CommandsSent;
+        m?.Invoke(vs[0], new object[] { group });
+        Note($"vehiclecaravan: group board [{string.Join(",", group.Select(p => p.LabelShort))}] -> {vs[0].LabelShort}: menu via VF, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    /// <summary>У всех: кто в машинах, лорд формирования, машины на карте.</summary>
+    private static void VcState(string when)
+    {
+        Map? map = Find.Maps.Count > 0 ? Find.Maps[0] : null;
+        List<string> parts = new List<string>();
+        foreach (int id in vehicleIds)
+        {
+            Thing? t = map == null ? null : ValueCodec.FindThing(map, id);
+            Pawn? v = t as Pawn ?? ValueCodec.FindPawnAnywhere(id);
+            if (v == null)
+            {
+                parts.Add($"{id}:gone");
+                continue;
+            }
+            object? all = HarmonyLib.AccessTools.Property(v.GetType(), "AllPawnsAboard")?.GetValue(v);
+            int n = all is System.Collections.ICollection c ? c.Count : -1;
+            parts.Add($"{v.LabelShort}:aboard={n},spawned={v.Spawned},lord={Verse.AI.Group.LordUtility.GetLord(v)?.LordJob?.GetType().Name ?? "-"},caravan={v.GetCaravan()?.ID.ToString() ?? "-"}");
+        }
+        int caravans = Find.WorldObjects.Caravans.Count(c => c.IsPlayerControlled);
+        Note($"vehiclecaravan: state {when}: {string.Join("; ", parts)}; player caravans {caravans}");
+    }
+
+    /// <summary>Только у автора: окно «Сформировать караван» (как кнопка игрока), в нём — машина и два колониста.</summary>
+    private static void VcOpenForm()
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        vcDialog = new Dialog_FormCaravan(map);
+        Find.WindowStack.Add(vcDialog);
+        List<Pawn> vs = Vehicles(map);
+        int picked = 0;
+        foreach (TransferableOneWay t in vcDialog.transferables)
+        {
+            if (t.AnyThing is Pawn p && (vs.Count > 0 && p == vs[0] || (!vehicleIds.Contains(p.thingIDNumber) && p.IsColonist && picked < 2 && !p.Downed)))
+            {
+                t.AdjustTo(1);
+                if (p != vs[0])
+                {
+                    picked++;
+                }
+            }
+        }
+        // Рассадка, как в окне VF «Назначить места»: первый колонист — первое место (водитель), второй — последнее.
+        string seats = "no seats";
+        System.Type? helper = HarmonyLib.AccessTools.TypeByName("Vehicles.CaravanHelper");
+        System.Type? seatType = HarmonyLib.AccessTools.TypeByName("Vehicles.AssignedSeat");
+        object? seatsObj = helper == null ? null : HarmonyLib.AccessTools.Field(helper, "assignedSeats")?.GetValue(null);
+        if (seatsObj != null && seatType != null && vs.Count > 0)
+        {
+            System.Collections.IList handlers = (System.Collections.IList)HarmonyLib.AccessTools.Property(vs[0].GetType(), "Handlers").GetValue(vs[0])!;
+            List<Pawn> chosen = vcDialog.transferables.Where(t => t.CountToTransfer > 0 && t.AnyThing is Pawn p && p != vs[0]).Select(t => (Pawn)t.AnyThing).ToList();
+            System.Reflection.MethodInfo set = HarmonyLib.AccessTools.Method(seatsObj.GetType(), "SetAssignment");
+            for (int i = 0; i < chosen.Count && handlers.Count > 0; i++)
+            {
+                object handler = handlers[i == 0 ? 0 : handlers.Count - 1]!;
+                set.Invoke(seatsObj, new[] { Activator.CreateInstance(seatType, chosen[i], handler) });
+            }
+            seats = $"seats {chosen.Count} in {handlers.Count} handlers";
+        }
+        // Маршрут: VF для каравана с машинами требует его до «Отправить» (как кнопка «Маршрут» и щелчок по карте мира).
+        string route = "no route";
+        List<PlanetTile> neighbors = new List<PlanetTile>();
+        Find.WorldGrid.GetTileNeighbors(map.Tile, neighbors);
+        PlanetTile? dest = neighbors.Where(t => !Find.World.Impassable(t) && !Find.WorldObjects.AnyWorldObjectAt(t)).OrderBy(t => t.tileId).Cast<PlanetTile?>().FirstOrDefault();
+        if (dest != null)
+        {
+            vcDialog.Notify_ChoseRoute(dest.Value);
+            route = "route to " + dest.Value;
+        }
+        Note($"vehiclecaravan: form dialog open, vehicle {(vs.Count > 0 ? vs[0].LabelShort : "-")} + {picked} colonists, transferables {vcDialog.transferables.Count}, {seats}, {route}");
+    }
+
+    /// <summary>Только у автора: «Отправить» (Dialog_FormCaravan.TrySend — у VF его префикс).</summary>
+    private static void VcSend()
+    {
+        if (vcDialog == null)
+        {
+            Note("vehiclecaravan: send: no dialog");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        System.Reflection.MethodInfo? send = HarmonyLib.AccessTools.Method(typeof(Dialog_FormCaravan), "TrySend");
+        send?.Invoke(vcDialog, null);
+        System.Type? formationType = HarmonyLib.AccessTools.TypeByName("Vehicles.World.CaravanFormation");
+        object? formation = formationType == null ? null : HarmonyLib.AccessTools.Field(formationType, "formation")?.GetValue(null);
+        var live = HarmonyLib.AccessTools.Field(typeof(Messages), "liveMessages")?.GetValue(null) as System.Collections.IEnumerable;
+        string msgs = live == null ? "?" : string.Join(" | ", live.Cast<object>().Select(m => HarmonyLib.AccessTools.Field(m.GetType(), "text")?.GetValue(m)?.ToString() ?? "").Reverse().Take(3));
+        Note($"vehiclecaravan: send pressed, sent={LockstepClient.CommandsSent - before}, formation={(formation != null)}, dialog open={Find.WindowStack.IsOpen(vcDialog)}, windows [{string.Join(", ", Find.WindowStack.Windows.Select(w => w.GetType().Name))}], messages [{msgs}]");
+    }
+
+    /// <summary>Только у автора: подтверждение (предупреждение о еде и т.п.), если окно есть.</summary>
+    private static void VcConfirm()
+    {
+        Dialog_MessageBox? box = Find.WindowStack.Windows.OfType<Dialog_MessageBox>().FirstOrDefault();
+        if (box == null)
+        {
+            Note("vehiclecaravan: confirm: no message box");
+            return;
+        }
+        int before = LockstepClient.CommandsSent;
+        box.buttonAAction?.Invoke();
+        box.Close();
+        Note($"vehiclecaravan: confirmed '{box.text.ToString().Split('\n')[0]}', sent={LockstepClient.CommandsSent - before}");
     }
 
     // --- сценарий vehiclechaos: случайные приказы машинам от обоих игроков ---
