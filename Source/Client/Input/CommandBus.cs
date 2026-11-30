@@ -85,8 +85,13 @@ public static class CommandBus
     /// <summary>Исполнено команд этого игрока (его собственных) — для проверки, что прогон их дождался.</summary>
     public static int ExecutedOwn { get; private set; }
 
-    /// <summary>Действие игрока надо перехватить: идёт сессия, это не исполнение команды и не тик симуляции.</summary>
-    public static bool CaptureActive => LockstepClient.InSession && !Executing && !MapRandContext.InTick;
+    /// <summary>
+    /// Действие игрока надо перехватить: идёт сессия, это не исполнение команды, не тик симуляции и не запись или
+    /// чтение мира. При записи снимка (автосохранение в кадре) Bill.ExposeData зовёт ThingFilter.SetAllow, а
+    /// Useful Marks — свой синхронный метод: это уходило командами от каждого заказа при каждом сохранении (t108b:
+    /// ~2 млн команд, отключение клиента).
+    /// </summary>
+    public static bool CaptureActive => LockstepClient.InSession && !Executing && !MapRandContext.InTick && Scribe.mode == LoadSaveMode.Inactive;
 
     /// <summary>Команда из общего порядка обработана вне <see cref="Execute"/> (настройки модов): учесть в счётчиках.</summary>
     public static void CountHandledOutside(bool own)
