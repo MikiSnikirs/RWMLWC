@@ -353,6 +353,24 @@ public static class TestAutomation
                     // Синхронизация настроек модов: получатель (1 — любой, иначе с этим именем) перед сравнением портит свои файлы.
                     modCfgTamper = value;
                     break;
+                case "craftpart":
+                    int.TryParse(value, out craftPart);
+                    break;
+                case "craftparts":
+                    if (int.TryParse(value, out int cps) && cps > 0)
+                    {
+                        craftParts = cps;
+                    }
+                    break;
+                case "craftrecipes":
+                    if (int.TryParse(value, out int crs) && crs > 0)
+                    {
+                        craftRecipesPerBench = crs;
+                    }
+                    break;
+                case "crafters":
+                    int.TryParse(value, out craftExtraPawns);
+                    break;
                 case "tpf":
                     if (int.TryParse(value, out int tpf) && tpf >= 0)
                     {
@@ -597,6 +615,20 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 550, "vehicles: board choose", () => Note($"vehicles: board: menu first option sent={VirtualUi.TestChooseFirstOption(Find.CurrentMap ?? Find.Maps[0])}")));
             sessionSteps.Enqueue((startTick + 1300, "vehicles: draft", VehiclesDraft));
             sessionSteps.Enqueue((startTick + 1450, "vehicles: drive", VehiclesDrive));        }
+        if (cfg.scenario == "crafting")
+        {
+            // Крафт: заказы на всех поставленных станках ставит автор (как игрок — AddBill уходит командой), пачками.
+            if (cfg.issuer)
+            {
+                sessionSteps.Enqueue((startTick + 150, "crafting: queue bills", () => CraftQueueBills(Find.TickManager.TicksGame + 10)));
+            }
+            for (int at = 1500; at < cfg.ticks; at += 1500)
+            {
+                int when = at;
+                sessionSteps.Enqueue((startTick + at, "crafting: state", () => CraftState($"+{when}", false)));
+            }
+            sessionSteps.Enqueue((startTick + cfg.ticks - 100, "crafting: final", () => CraftState("final", true)));
+        }
         if (cfg.issuer && cfg.scenario == "vehiclecaravan")
         {
             // VF: караван с машиной (окно «Сформировать караван», рассадка, «Отправить») и посадка группы пешек
@@ -1395,6 +1427,9 @@ public static class TestAutomation
                     break;
                 case "vehiclecaravan":
                     VehiclesSpawn(2, perMod: false, crew: false);
+                    break;
+                case "crafting":
+                    CraftSpawn();
                     break;
                 case "ritual":
                     ritualStart = Find.TickManager.TicksGame;
@@ -2822,6 +2857,186 @@ public static class TestAutomation
         FloatMenuOption? go = options.FirstOrDefault(o => o.isGoto && !o.Disabled);
         string confirmed = ConfirmVehicleOrientation(go);
         Note($"vehicles: group drive to {cell}: options [{string.Join(" | ", options.Select(o => o.Label))}], {confirmed}, sent={LockstepClient.CommandsSent - before}");
+    }
+
+    // --- сценарий crafting: все станки, заказы на их рецепты, быстрая работа ---
+
+    private static int craftPart;
+    private static int craftParts = 1;
+    private static int craftRecipesPerBench = 3;
+    private static int craftExtraPawns = 10;
+    private static readonly List<(int bench, string recipe)> craftBills = new List<(int, string)>();
+
+    /// <summary>
+    /// У всех в тике: станки (Building_WorkTable) всех модов — часть craftpart из craftparts, по craftrecipes рецептов
+    /// на станок, к каждому рецепту — ингредиенты рядом. Работа рецептов — 40, без навыков и исследований;
+    /// неограниченная энергия, топливо до полного; craftExtraPawns колонистов со всеми работами.
+    /// </summary>
+    private static void CraftSpawn()
+    {
+        Map map = Find.Maps[0];
+        craftBills.Clear();
+        DebugSettings.unlimitedPower = true;
+        foreach (RecipeDef r in DefDatabase<RecipeDef>.AllDefsListForReading)
+        {
+            HarmonyLib.Traverse t = HarmonyLib.Traverse.Create(r);
+            t.Field("workAmount").SetValue(40f);
+            t.Field("skillRequirements").SetValue(null);
+            t.Field("researchPrerequisite").SetValue(null);
+            t.Field("researchPrerequisites").SetValue(null);
+        }
+        List<ThingDef> benches = DefDatabase<ThingDef>.AllDefsListForReading
+            .Where(d => d.thingClass != null && typeof(Building_WorkTable).IsAssignableFrom(d.thingClass) && d.building != null
+                && !d.IsBlueprint && !d.IsFrame && d.size.x <= 5 && d.size.z <= 5 && d.AllRecipes.Count > 0)
+            .OrderBy(d => d.modContentPack?.PackageId ?? "").ThenBy(d => d.defName)
+            .Where((d, i) => i % craftParts == craftPart).ToList();
+        CellRect area = CellRect.CenteredOn(map.Center, 70).ClipInsideMap(map);
+        List<IntVec3> cells = area.Cells.OrderBy(c => c.z).ThenBy(c => c.x).ToList();
+        int cursor = 0, spawned = 0, noRecipe = 0;
+        foreach (ThingDef def in benches)
+        {
+            List<(RecipeDef r, List<(ThingDef d, int n)> ing)> recipes = def.AllRecipes.OrderBy(r => r.defName)
+                .Select(r => (r, ing: CraftIngredients(r)!)).Where(x => x.ing != null).Take(craftRecipesPerBench).ToList();
+            if (recipes.Count == 0)
+            {
+                noRecipe++;
+                Note($"crafting: {def.defName} ({ModOf(def)}): no recipe with resolvable ingredients");
+                continue;
+            }
+            for (; cursor < cells.Count; cursor++)
+            {
+                IntVec3 c = cells[cursor];
+                CellRect rect = GenAdj.OccupiedRect(c, Rot4.North, def.size).ExpandedBy(2);
+                if (!rect.InBounds(map) || rect.Cells.Any(x => !x.Standable(map) || x.Fogged(map) || x.GetEdifice(map) != null || x.GetFirstPawn(map) != null))
+                {
+                    continue;
+                }
+                try
+                {
+                    Thing bench = ThingMaker.MakeThing(def, def.MadeFromStuff ? GenStuff.DefaultStuffFor(def) : null);
+                    bench.SetFactionDirect(Faction.OfPlayer);
+                    GenSpawn.Spawn(bench, c, map, Rot4.North, WipeMode.Vanish);
+                    CompRefuelable? fuel = bench.TryGetComp<CompRefuelable>();
+                    fuel?.Refuel(fuel.GetFuelCountToFullyRefuel());
+                    IntVec3 drop = bench.def.hasInteractionCell ? bench.InteractionCell : c;
+                    foreach (var (r, ing) in recipes)
+                    {
+                        foreach (var (d, n) in ing)
+                        {
+                            int left = n;
+                            while (left > 0)
+                            {
+                                Thing item = ThingMaker.MakeThing(d, d.MadeFromStuff ? GenStuff.DefaultStuffFor(d) : null);
+                                item.stackCount = Math.Min(left, Math.Max(1, d.stackLimit));
+                                left -= item.stackCount;
+                                GenPlace.TryPlaceThing(item, drop, map, ThingPlaceMode.Near);
+                            }
+                        }
+                        craftBills.Add((bench.thingIDNumber, r.defName));
+                    }
+                    spawned++;
+                }
+                catch (Exception ex)
+                {
+                    Note($"crafting: spawn {def.defName} ({ModOf(def)}) FAILED: {ex.GetType().Name}: {ex.Message}");
+                }
+                cursor += def.size.x + 3;
+                break;
+            }
+        }
+        for (int i = 0; i < craftExtraPawns; i++)
+        {
+            Pawn p = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
+            GenSpawn.Spawn(p, CellFinder.RandomClosewalkCellNear(map.Center, map, 8), map);
+        }
+        foreach (Pawn p in map.mapPawns.FreeColonistsSpawned)
+        {
+            p.workSettings?.EnableAndInitialize();
+            foreach (WorkTypeDef w in DefDatabase<WorkTypeDef>.AllDefsListForReading)
+            {
+                if (!p.WorkTypeIsDisabled(w))
+                {
+                    p.workSettings!.SetPriority(w, 1);
+                }
+            }
+        }
+        Note($"crafting: part {craftPart}/{craftParts}: benches {benches.Count}, spawned {spawned}, without recipes {noRecipe}, bills planned {craftBills.Count}, colonists {map.mapPawns.FreeColonistsSpawnedCount}");
+    }
+
+    /// <summary>Для каждого ингредиента — первое (по defName) разрешённое предметное описание и сколько нужно; null — не собрать.</summary>
+    private static List<(ThingDef d, int n)>? CraftIngredients(RecipeDef r)
+    {
+        if (r.IsSurgery || r.ingredients == null)
+        {
+            return null;
+        }
+        List<(ThingDef, int)> list = new List<(ThingDef, int)>();
+        foreach (IngredientCount ing in r.ingredients)
+        {
+            ThingDef? d = ing.filter.AllowedThingDefs
+                .Where(x => x.category == ThingCategory.Item && !x.IsCorpse && x.EverHaulable && !x.isUnfinishedThing && x != ThingDefOf.MinifiedThing
+                    && (r.fixedIngredientFilter == null || r.fixedIngredientFilter.Allows(x))
+                    && (r.defaultIngredientFilter == null || r.defaultIngredientFilter.Allows(x)))
+                .OrderBy(x => x.defName).FirstOrDefault();
+            if (d == null)
+            {
+                return null;
+            }
+            list.Add((d, Math.Max(1, ing.CountRequiredOfFor(d, r))));
+        }
+        return list;
+    }
+
+    /// <summary>Только у автора: заказ на каждый рецепт (AddBill — команда), по 10 каждые 20 тиков.</summary>
+    private static void CraftQueueBills(int from)
+    {
+        int at = from;
+        for (int i = 0; i < craftBills.Count; i += 10)
+        {
+            int start = i;
+            sessionSteps.Enqueue((at, "crafting: add bills", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                int before = LockstepClient.CommandsSent, added = 0;
+                foreach (var (benchId, recipeName) in craftBills.Skip(start).Take(10))
+                {
+                    RecipeDef? r = DefDatabase<RecipeDef>.GetNamedSilentFail(recipeName);
+                    if (ValueCodec.FindThing(map, benchId) is IBillGiver giver && r != null)
+                    {
+                        giver.BillStack.AddBill(r.MakeNewBill());
+                        added++;
+                    }
+                }
+                Note($"crafting: bills {start}..{start + added - 1} added, sent={LockstepClient.CommandsSent - before}");
+            }));
+            at += 20;
+        }
+        // Очередь шагов идёт по порядку: новые шаги — на свои места по тику (отчёты уже стоят в очереди дальше).
+        List<(int tick, string name, Action act)> all = sessionSteps.ToList();
+        sessionSteps.Clear();
+        foreach (var s in all.Select((s, i) => (s, i)).OrderBy(x => x.s.tick).ThenBy(x => x.i).Select(x => x.s))
+        {
+            sessionSteps.Enqueue(s);
+        }
+        Note($"crafting: queued {craftBills.Count} bills from tick {from}");
+    }
+
+    /// <summary>У всех: сколько заказов выполнено (повторов не осталось), по модам станков; в конце — станки без выполненных.</summary>
+    private static void CraftState(string when, bool final)
+    {
+        Map map = Find.Maps[0];
+        List<(Thing bench, Bill_Production bill)> bills = craftBills.Select(b => ValueCodec.FindThing(map, b.bench)).Where(t => t is IBillGiver)
+            .Distinct().SelectMany(t => ((IBillGiver)t!).BillStack.Bills.OfType<Bill_Production>().Select(b => (t!, b))).ToList();
+        int done = bills.Count(x => x.bill.repeatMode == BillRepeatModeDefOf.RepeatCount && x.bill.repeatCount == 0);
+        Note($"crafting: state {when}: bills {bills.Count}, done {done}");
+        if (final)
+        {
+            foreach (var g in bills.GroupBy(x => ModOf(x.bench.def)).OrderBy(g => g.Key))
+            {
+                int d = g.Count(x => x.bill.repeatCount == 0);
+                Note($"crafting: mod {g.Key}: bills {g.Count()}, done {d}" + (d < g.Count() ? " — not done: " + string.Join(", ", g.Where(x => x.bill.repeatCount != 0).Select(x => x.bench.def.defName + "/" + x.bill.recipe.defName).Take(12)) : ""));
+            }
+        }
     }
 
     // --- сценарий vehiclecaravan: караван с машиной и посадка группы ---
