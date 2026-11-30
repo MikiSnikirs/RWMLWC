@@ -20,20 +20,65 @@ namespace RWMLWC.Server;
 /// </summary>
 internal static class Program
 {
+    /// <summary>
+    /// Запуск двойным щелчком в Windows: при ошибке окно закрылось бы сразу, и причину не прочитать.
+    /// Ввод не перенаправлен (не тест, не служба) — ждём Enter.
+    /// </summary>
+    private static bool Interactive => !Console.IsInputRedirected && !Console.IsOutputRedirected;
+
     private static async Task<int> Main(string[] args)
     {
         // Консоль Windows по умолчанию не в UTF-8 — русские сообщения сервера выходили нечитаемыми.
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         Console.WriteLine($"RWMLWC server, protocol v{ProtocolInfo.ProtocolVersion}");
+        int code;
+        try
+        {
+            code = await RunAsync(args).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine();
+            Console.Error.WriteLine("ОШИБКА: " + Explain(e));
+            code = 1;
+        }
+        if (code != 0 && Interactive && OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("Нажмите Enter, чтобы закрыть окно.");
+            Console.ReadLine();
+        }
+        return code;
+    }
 
+    /// <summary>Понятное объяснение частых ошибок запуска вместо трассировки стека.</summary>
+    private static string Explain(Exception e)
+    {
+        for (Exception? x = e; x != null; x = x.InnerException)
+        {
+            if (x is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse } ||
+                x.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase) ||
+                x.GetType().Name == "QuicException" && x.Message.Contains("in use", StringComparison.OrdinalIgnoreCase))
+                return "порт уже занят — сервер, вероятно, уже запущен в другом окне. Закройте его или поменяйте port в server.txt.";
+            if (x is SocketException { SocketErrorCode: SocketError.AccessDenied } || x is UnauthorizedAccessException)
+                return "нет доступа: " + x.Message + ". Порт ниже 1024 или папка данных только для чтения? Поменяйте port в server.txt или запустите из другой папки.";
+        }
+        return e.ToString();
+    }
+
+    private static async Task<int> RunAsync(string[] args)
+    {
         // Настройки: файл server.txt в папке данных; аргументы командной строки важнее файла.
-        string dataDir = "server-data";
+        // По умолчанию папка данных — рядом с программой: двойной щелчок и ярлык с другой рабочей папкой
+        // находят один и тот же мир.
+        string dataDir = Path.Combine(AppContext.BaseDirectory, "server-data");
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i] == "--data") dataDir = args[i + 1];
         SettingsFile settings = SettingsFile.LoadOrCreate(Path.Combine(dataDir, "server.txt"), SettingsTemplate, w => Console.WriteLine("ВНИМАНИЕ: " + w));
         Console.WriteLine((settings.Created ? "создан файл настроек: " : "настройки: ") + Path.GetFullPath(settings.Path));
         int port = settings.GetInt("port", DefaultPort, 0, 65535);
         string? publicHost = settings.GetString("public_host");
+        bool autoPublicHost = string.Equals(publicHost, "auto", StringComparison.OrdinalIgnoreCase);
+        if (autoPublicHost) publicHost = null;
         double autosaveMinutes = settings.GetDouble("autosave_minutes", 5, 0, 24 * 60);
         int maxPlayers = settings.GetInt("max_players", 8, 1, 64);
         int maxLead = settings.GetInt("max_lead_ticks", 180, 0, 100000);
@@ -111,9 +156,17 @@ internal static class Program
         };
         Console.WriteLine($"SESSION startTick={options.StartTick} seed={options.SessionSeed}");
         Console.WriteLine($"игроков до {options.MaxPlayers}, автосохранение {(options.AutosaveInterval is { } a ? $"каждые {a.TotalMinutes:0.##} мин" : "выключено")}"); Console.WriteLine($"копий мира: {keepCopies}, резервные копии: {(backupHours > 0 ? $"раз в {backupHours:0.##} ч, хранить {keepBackups}" : "выключены")}, белый список: {(whitelist.Count > 0 ? string.Join(", ", whitelist) : "нет (пускать всех)")}");
-        PrintConnectionCodes(server.LocalEndPoint.Port, ServerCertificate.Thumbprint(cert), publicHost);
+        if (autoPublicHost && publicHost == null)
+        {
+            publicHost = await DetectPublicAddressAsync().ConfigureAwait(false);
+            Console.WriteLine(publicHost != null ? "внешний адрес (public_host = auto): " + publicHost : "внешний адрес узнать не удалось — укажите его в public_host вручную");
+        }
+        PrintConnectionCodes(server.LocalEndPoint.Port, ServerCertificate.Thumbprint(cert), publicHost, dataDir);
+        PrintNextSteps(latest != null);
         var host = new SessionHost(new Session(options, Console.WriteLine));
         _ = Task.Run(() => ConsoleLoop(host, store, stop));
+        if (Interactive && OperatingSystem.IsWindows())
+            _ = Task.Run(() => TitleLoop(host, server.LocalEndPoint.Port, stop.Token));
         await host.RunAsync(listeners, stop.Token, Console.WriteLine);
         Console.WriteLine("сервер остановлен");
         return 0;
@@ -130,6 +183,7 @@ internal static class Program
         "port = 47800\r\n" +
         "\r\n" +
         "# Внешний адрес (IP или имя) — сервер напечатает готовый код подключения для друзей через интернет.\r\n" +
+        "# auto — узнать адрес самому (запрос к api.ipify.org при запуске).\r\n" +
         "public_host =\r\n" +
         "\r\n" +
         "# Автосохранение мира на сервер, минут (0 — выключено). Ещё сохраняется, когда кто-то выходит.\r\n" +
@@ -160,36 +214,149 @@ internal static class Program
         "# (или пока он не вернётся к компьютеру).\r\n" +
         "alarm_seconds = 45\r\n";
 
-    private static void PrintConnectionCodes(int port, string thumbprint, string? publicHost)
+    private static void PrintConnectionCodes(int port, string thumbprint, string? publicHost, string dataDir)
     {
-        Console.WriteLine("Код подключения (в игре: «Сетевая игра» → «Подключиться к серверу»):");
+        var lines = new List<string>();
+        string? main = null;
+        Console.WriteLine();
+        Console.WriteLine("================ КОД ПОДКЛЮЧЕНИЯ ================");
+        Console.WriteLine("В игре: «Сетевая игра» → «Подключиться к серверу» → вставить код.");
         if (publicHost != null)
         {
-            Console.WriteLine("  через интернет: " + ConnectionCode.Format(publicHost, port, thumbprint));
+            main = ConnectionCode.Format(publicHost, port, thumbprint);
+            Console.WriteLine("  через интернет:    " + main);
+            lines.Add("Через интернет: " + main);
         }
         foreach (IPAddress ip in LocalAddresses())
-            Console.WriteLine("  в локальной сети: " + ConnectionCode.Format(ip.ToString(), port, thumbprint));
+        {
+            string code = ConnectionCode.Format(ip.ToString(), port, thumbprint);
+            main ??= code;
+            Console.WriteLine("  в локальной сети:  " + code);
+            lines.Add("В локальной сети: " + code);
+        }
         if (publicHost == null)
-            Console.WriteLine($"  через интернет: укажите внешний адрес (--public-host) и пробросьте порт {port} на роутере: UDP (QUIC) и TCP (запасной путь для Windows 10).");
+        {
+            Console.WriteLine("  через интернет:    впишите в server.txt «public_host = auto» (адрес узнается сам через api.ipify.org)");
+            Console.WriteLine("                     или свой внешний адрес, и пробросьте на роутере порт " + port + ": UDP и TCP.");
+        }
+        try
+        {
+            string path = Path.Combine(dataDir, "connect-code.txt");
+            File.WriteAllText(path, "Коды подключения к серверу RWMLWC. В игре: «Сетевая игра» → «Подключиться к серверу».\r\n" +
+                string.Join("\r\n", lines) + "\r\n");
+            Console.WriteLine("  коды записаны в " + Path.GetFullPath(path));
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+        }
+        if (main != null && Interactive && OperatingSystem.IsWindows() && TryCopyToClipboard(main))
+            Console.WriteLine("  код скопирован в буфер обмена: " + main);
+        Console.WriteLine("=================================================");
+        Console.WriteLine();
     }
 
+    private static void PrintNextSteps(bool hasWorld)
+    {
+        if (hasWorld)
+        {
+            Console.WriteLine("Мир есть на сервере: игроки входят по коду и получают его.");
+        }
+        else
+        {
+            Console.WriteLine("На сервере ещё нет мира. Первый игрок: «Подключиться к серверу» → код →");
+            Console.WriteLine("  «Создать новый мир» (обычное создание колонии) или «Загрузить сейв». Мир этого игрока станет миром сервера.");
+        }
+        Console.WriteLine("Окно не закрывайте: закрыть окно = остановить сервер. Остановить правильно — команда stop.");
+        Console.WriteLine();
+    }
+
+    /// <summary>Внешний адрес — только если владелец сам вписал public_host = auto: запрос уходит на api.ipify.org.</summary>
+    private static async Task<string?> DetectPublicAddressAsync()
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            string text = (await http.GetStringAsync("https://api.ipify.org").ConfigureAwait(false)).Trim();
+            return IPAddress.TryParse(text, out _) ? text : null;
+        }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException || e is TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryCopyToClipboard(string text)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("clip.exe")
+            {
+                RedirectStandardInput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (p == null) return false;
+            p.StandardInput.Write(text);
+            p.StandardInput.Close();
+            return p.WaitForExit(3000) && p.ExitCode == 0;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException || e is InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Заголовок окна: порт и сколько игроков в сети — видно, не вводя команд.</summary>
+    private static async Task TitleLoop(SessionHost host, int port, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            host.Post(s =>
+            {
+                try
+                {
+                    Console.Title = $"RWMLWC сервер :{port} — в сети {s.Players.Count(p => p.Online)}, тик {s.TickUpTo}";
+                }
+                catch (Exception e) when (e is IOException || e is PlatformNotSupportedException)
+                {
+                }
+            });
+            try
+            {
+                await Task.Delay(5000, stop).ConfigureAwait(false);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Адреса в локальной сети. Сначала адаптеры со шлюзом (настоящая сеть, роутер); виртуальные без шлюза
+    /// (WSL, Hyper-V, VPN-заглушки) — только если других нет: их код друзьям не подходит.
+    /// </summary>
     private static IEnumerable<IPAddress> LocalAddresses()
     {
-        var result = new List<IPAddress>();
+        var withGateway = new List<IPAddress>();
+        var other = new List<IPAddress>();
         try
         {
             foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                foreach (UnicastIPAddressInformation a in ni.GetIPProperties().UnicastAddresses)
-                    if (a.Address.AddressFamily == AddressFamily.InterNetwork) result.Add(a.Address);
+                IPInterfaceProperties props = ni.GetIPProperties();
+                bool gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+                foreach (UnicastIPAddressInformation a in props.UnicastAddresses)
+                    if (a.Address.AddressFamily == AddressFamily.InterNetwork) (gateway ? withGateway : other).Add(a.Address);
             }
         }
         catch (NetworkInformationException)
         {
         }
-        if (result.Count == 0) result.Add(IPAddress.Loopback);
-        return result;
+        if (withGateway.Count > 0) return withGateway;
+        if (other.Count > 0) return other;
+        return new[] { IPAddress.Loopback };
     }
 
     private const string Help =
