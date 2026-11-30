@@ -32,7 +32,22 @@ namespace Multiplayer.Client.Compatibility
     /// </summary>
     public static class OwnerClock
     {
+        /// <summary>Версия «фасада часов», которую проверяет Compatibility (PatchingUtilities.SetupAsyncTime).</summary>
+        public const int Version = 1;
+
         public static bool BeginMapRead(Map map, out long token)
+        {
+            token = 0;
+            return false;
+        }
+
+        public static bool BeginWorldRead(out long token)
+        {
+            token = 0;
+            return false;
+        }
+
+        public static bool BeginPawnRead(Pawn pawn, out long token)
         {
             token = 0;
             return false;

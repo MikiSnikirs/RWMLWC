@@ -89,6 +89,9 @@ public sealed class MpApiImpl : IAPI
 
     private static ApiField? FindField(string key) => MpSync.Fields.FirstOrDefault(f => f.key == key);
 
+    /// <summary>Есть ли у RWMLWC обработчик типа (для Multiplayer.serialization.CanHandle в мосте).</summary>
+    public static bool HasWorkerFor(Type type) => MpSerialization.HasWorkerFor(type);
+
     public ISyncField RegisterSyncField(Type targetType, string memberPath) => MpSync.AddField(new ApiField(targetType, memberPath));
 
     public ISyncField RegisterSyncField(FieldInfo field) =>
