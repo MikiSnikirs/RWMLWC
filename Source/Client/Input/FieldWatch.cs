@@ -77,6 +77,13 @@ public static class FieldWatch
         return watch;
     }
 
+    // Сущность на платформе: вкладки показывают её, а выделена платформа.
+    private static Thing? HeldOrSelected()
+    {
+        Thing? selected = Find.Selector.SingleSelectedThing;
+        return (selected as Building_HoldingPlatform)?.HeldPawn ?? selected;
+    }
+
     // ---------- ползунки на кнопках ----------
 
     private static readonly MethodInfo? SliderDraggingGetter = AccessTools.PropertyGetter(typeof(Gizmo_Slider), "DraggingBar");
@@ -136,6 +143,17 @@ public static class FieldWatch
         // Текстовые буферы полей ввода (uiMax…Buffer) — личное дело окна, их не передаём.
         Add(typeof(Dialog_AutoSlaughter), "DoAnimalRow", (_, args) => args[1] as AutoSlaughterConfig,
             "maxTotal", "maxMales", "maxMalesYoung", "maxFemales", "maxFemalesYoung", "allowSlaughterPregnant", "allowSlaughterBonded");
+        // Вкладки зданий и сущностей с собственными флажками (агент B, 30.11; issues Multiplayer #340, #447/#466):
+        // «разрешить все генпаки» хранилища генов, «изучать» (Anomaly), автострижка загона и автовырубка ветряка,
+        // «авторемонт» меха во вкладке мехов. Режим содержания сущности и вкладка «Рыбалка» выбираются ещё и из
+        // меню — там объект наблюдается целиком (действия меню идут под тем же наблюдением).
+        Add(typeof(ITab_ContentsGenepackHolder), "DoItemsLists", (_, _) => Find.Selector.SingleSelectedThing?.TryGetComp<CompGenepackContainer>(), "autoLoad");
+        Add(typeof(ITab_StudyNotes), "DrawTitle", (_, _) => HeldOrSelected()?.TryGetComp<CompStudiable>(), "studyEnabled");
+        Add(typeof(ITab_Entity), "FillTab", (_, _) => HeldOrSelected()?.TryGetComp<CompHoldingPlatformTarget>());
+        Add(typeof(ITab_Fishing), "FillTab", (_, _) => Find.Selector.SingleSelectedObject as Zone_Fishing);
+        Add(typeof(ITab_PenAutoCut), "DrawAutoCutOptions", (_, args) => args.Length > 2 ? args[2] as ThingComp : null, "autoCut");
+        Add(typeof(ITab_WindTurbineAutoCut), "DrawAutoCutOptions", (_, args) => args.Length > 2 ? args[2] as ThingComp : null, "autoCut");
+        Add(typeof(PawnColumnWorker_AutoRepair), nameof(PawnColumnWorker_AutoRepair.DoCell), (_, args) => (args[1] as Pawn)?.GetComp<CompMechRepairable>(), "autoRepair");
         // Строка политики препаратов: флажки «зависимость», «развлечение», «по расписанию», поля «брать с собой»,
         // «раз в N дней», ползунки «если настроение/отдых ниже» — пишутся прямо в DrugPolicyEntry (агент B, 30.11).
         // Буфер текстового поля (takeToInventoryTempBuffer) — личное дело окна.
