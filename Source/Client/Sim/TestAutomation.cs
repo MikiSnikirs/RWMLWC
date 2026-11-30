@@ -715,6 +715,47 @@ public static class TestAutomation
                 Note($"dryad: chose {other?.defName}, sent={LockstepClient.CommandsSent - before}, local {comp.desiredMode?.defName}");
             }));
         }
+        if (cfg.issuer && cfg.scenario == "anomaly")
+        {
+            // Вкладки сущности (issues Multiplayer #447, #466): режим содержания, «биоферрит», «изучать».
+            sessionSteps.Enqueue((startTick + 300, "anomaly: entity tab", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (!(ValueCodec.FindThing(map, platformId) is Building_HoldingPlatform plat) || plat.HeldPawn?.TryGetComp<CompHoldingPlatformTarget>() is not CompHoldingPlatformTarget t) { Note("anomaly: no held entity"); return; }
+                SelectOnly(plat);
+                int before = LockstepClient.CommandsSent;
+                FieldWatch.RunAsDrawn(HarmonyLib.AccessTools.Method(typeof(ITab_Entity), "FillTab"), null!, () => { t.containmentMode = EntityContainmentMode.Study; t.extractBioferrite = true; });
+                Note($"anomaly: containment sent={LockstepClient.CommandsSent - before}, local {t.containmentMode} bio {t.extractBioferrite}");
+                CompStudiable? st = plat.HeldPawn.TryGetComp<CompStudiable>();
+                if (st != null)
+                {
+                    before = LockstepClient.CommandsSent;
+                    FieldWatch.RunAsDrawnArgs(HarmonyLib.AccessTools.Method(typeof(ITab_StudyNotes), "DrawTitle"), null, new object[] { default(UnityEngine.Rect) }, () => st.studyEnabled = !st.studyEnabled);
+                    Note($"anomaly: study sent={LockstepClient.CommandsSent - before}, local {st.studyEnabled}");
+                }
+            }));
+        }
+        if (cfg.issuer && cfg.scenario == "fishing")
+        {
+            sessionSteps.Enqueue((startTick + 300, "fishing: zone tab", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                Zone_Fishing? z = map.zoneManager.AllZones.OfType<Zone_Fishing>().FirstOrDefault();
+                if (z == null) { Note("fishing: no zone"); return; }
+                SelectOnly(z);
+                int before = LockstepClient.CommandsSent;
+                FieldWatch.RunAsDrawn(HarmonyLib.AccessTools.Method(typeof(ITab_Fishing), "FillTab"), null!, () => { z.repeatMode = FishRepeatMode.RepeatCount; z.repeatCount = 7; z.pauseWhenSatisfied = true; });
+                Note($"fishing: tab sent={LockstepClient.CommandsSent - before}, local {z.repeatMode} x{z.repeatCount}");
+            }));
+        }
+        if (cfg.issuer && cfg.scenario == "clipjoin")
+        {
+            // Поздний вход с буфером (issue Multiplayer #255): c1 копирует настройки склада A, c2 выходит и
+            // возвращается без сейва; c1 то копирует снова, то вставляет в склады B1…Bn (каждый раз в новый).
+            sessionSteps.Enqueue((startTick + 300, "clipjoin: copy", () => ClipStep(true, 0)));
+            clipSawAlone = false;
+            sessionSteps.Enqueue((startTick + 600, "clipjoin: wait for rejoin", ClipWatch));
+        }
         if (cfg.issuer && cfg.scenario == "sliders")
         {
             // Ползунки на кнопках (issue Multiplayer #798): уровень топлива, «автозаправка», целевой пси-фокус.
@@ -1333,6 +1374,68 @@ public static class TestAutomation
                 case "surgery":
                 case "rename":
                     break;
+                case "anomaly":
+                    {
+                        Map m0 = Find.Maps[0];
+                        ThingDef? pd = DefDatabase<ThingDef>.GetNamedSilentFail("HoldingPlatform");
+                        if (pd == null || PawnKindDefOf.Fingerspike == null) { Note("anomaly: no Anomaly"); break; }
+                        IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(5, 0, 5), m0, 15f, x => GenAdj.OccupiedRect(x, Rot4.North, pd.size).Cells.All(cc => cc.InBounds(m0) && cc.Standable(m0) && cc.GetEdifice(m0) == null && cc.GetFirstItem(m0) == null && cc.GetPlant(m0) == null));
+                        Thing plat = GenSpawn.Spawn(ThingMaker.MakeThing(pd, pd.MadeFromStuff ? GenStuff.DefaultStuffFor(pd) : null), c, m0);
+                        plat.SetFaction(Faction.OfPlayer);
+                        Pawn ent = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Fingerspike, Faction.OfEntities));
+                        CompEntityHolder holder = plat.TryGetComp<CompEntityHolder>();
+                        holder.Container.TryAdd(ent);
+                        ent.TryGetComp<CompHoldingPlatformTarget>()?.Notify_HeldOnPlatform(holder.Container);
+                        platformId = plat.thingIDNumber;
+                        Pawn hostile = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Sightstealer, Faction.OfEntities));
+                        IntVec3 hc = CellFinder.StandableCellNear(m0.Center + new IntVec3(-12, 0, -12), m0, 20f);
+                        GenSpawn.Spawn(hostile, hc, m0);
+                        hostileEntityId = hostile.thingIDNumber;
+                        Note($"anomaly: platform {plat.thingIDNumber} at {c}, held {(plat as Building_HoldingPlatform)?.HeldPawn?.LabelShort}, hostile {hostile.LabelShort} {hostile.thingIDNumber} at {hc}");
+                        break;
+                    }
+                case "fishing":
+                    {
+                        Map m0 = Find.Maps[0];
+                        List<IntVec3> water = m0.AllCells.Where(x => x.GetTerrain(m0).IsWater && x.GetWaterBodyType(m0) != WaterBodyType.None).ToList();
+                        if (water.Count < 10)
+                        {
+                            IntVec3 wc = m0.Center + new IntVec3(10, 0, -10);
+                            foreach (IntVec3 x in CellRect.CenteredOn(wc, 4).Cells)
+                            {
+                                if (x.InBounds(m0) && x.GetEdifice(m0) == null) { x.GetPlant(m0)?.Destroy(); m0.terrainGrid.SetTerrain(x, TerrainDefOf.WaterShallow); }
+                            }
+                            water = m0.AllCells.Where(x => x.GetTerrain(m0).IsWater && x.GetWaterBodyType(m0) != WaterBodyType.None).ToList();
+                        }
+                        Zone_Fishing z = new Zone_Fishing(m0.zoneManager);
+                        m0.zoneManager.RegisterZone(z);
+                        foreach (IntVec3 x in water.OrderBy(x => x.DistanceToSquared(m0.Center)).ThenBy(x => x.x).ThenBy(x => x.z).Take(25))
+                        {
+                            z.AddCell(x);
+                        }
+                        foreach (Pawn p in m0.mapPawns.FreeColonistsSpawned)
+                        {
+                            if (WorkTypeDefOf.Fishing != null && !p.WorkTypeIsDisabled(WorkTypeDefOf.Fishing)) p.workSettings?.SetPriority(WorkTypeDefOf.Fishing, 1);
+                        }
+                        Note($"fishing: water {water.Count}, zone cells {z.CellCount}, fish pop at first {(z.CellCount > 0 ? m0.waterBodyTracker.FishPopulationAt(z.Cells[0]) : -1f):F0}");
+                        break;
+                    }
+                case "clipjoin":
+                    {
+                        Map m0 = Find.Maps[0];
+                        clipZoneIds.Clear();
+                        for (int k = 0; k < 15; k++)
+                        {
+                            IntVec3 c = CellFinder.StandableCellNear(m0.Center + new IntVec3(-14 + (k % 5) * 6, 0, 8 + (k / 5) * 4), m0, 6f, x => x.GetZone(m0) == null && x.GetEdifice(m0) == null);
+                            Zone_Stockpile zs = new Zone_Stockpile(StorageSettingsPreset.DefaultStockpile, m0.zoneManager);
+                            m0.zoneManager.RegisterZone(zs);
+                            zs.AddCell(c);
+                            if (k == 0) zs.settings.filter.SetDisallowAll(); // A: ничего не разрешено — отличается от остальных
+                            clipZoneIds.Add(zs.ID);
+                        }
+                        Note($"clipjoin: zones {string.Join(",", clipZoneIds)}");
+                        break;
+                    }
                 case "sliders":
                     {
                         Map m0 = Find.Maps[0];
@@ -2431,6 +2534,43 @@ public static class TestAutomation
     private static int sliderThingId = -1;
     private static int podId = -1;
     private static int lampId = -1;
+    private static int platformId = -1;
+    private static int hostileEntityId = -1;
+    private static readonly List<int> clipZoneIds = new List<int>();
+
+    private static bool clipSawAlone;
+
+    // clipjoin: ждать, пока второй игрок выйдет и вернётся; после возврата — вставить, скопировать, вставить.
+    private static void ClipWatch()
+    {
+        int online = RWMLWC.Client.Maps.PlayerPresence.Component?.OnlinePlayers().Count() ?? 0;
+        int now = Find.TickManager.TicksGame;
+        if (online == 1)
+        {
+            clipSawAlone = true;
+        }
+        if (clipSawAlone && online >= 2)
+        {
+            Note($"clipjoin: rejoin seen at tick {now}");
+            sessionSteps.Enqueue((now + 600, "clipjoin: paste after rejoin", () => ClipStep(false, 0)));
+            sessionSteps.Enqueue((now + 900, "clipjoin: copy after rejoin", () => ClipStep(true, 0)));
+            sessionSteps.Enqueue((now + 1200, "clipjoin: paste after copy", () => ClipStep(false, 1)));
+            return;
+        }
+        sessionSteps.Enqueue((now + 250, "clipjoin: wait for rejoin", ClipWatch));
+    }
+
+    // clipjoin: копировать настройки склада A или вставить в склад B(k+1) — нажатием кнопки, командой.
+    private static void ClipStep(bool copy, int k)
+    {
+        Map map = Find.CurrentMap ?? Find.Maps[0];
+        int id = copy ? (clipZoneIds.Count > 0 ? clipZoneIds[0] : -1) : (k + 1 < clipZoneIds.Count ? clipZoneIds[k + 1] : -1);
+        if (!(map.zoneManager.AllZones.FirstOrDefault(z => z.ID == id) is Zone_Stockpile zone)) { Note($"clipjoin: zone {id} not found"); return; }
+        SelectOnly(zone);
+        string label = (copy ? "CommandCopyZoneSettingsLabel" : "CommandPasteZoneSettingsLabel").Translate();
+        bool sent = GizmoCommands.SendClick(map, zone, g => g is Command_Action a && a.defaultLabel == label);
+        Note($"clipjoin: {(copy ? "copy from" : "paste into")} zone {id}: sent={sent}, clipboard {StorageSettingsClipboard.HasCopiedSettings}, online {RWMLWC.Client.Maps.PlayerPresence.Component?.OnlinePlayers().Count()}");
+    }
     private static int turbineId = -1;
     private static int geneBankId = -1;
 
@@ -4218,6 +4358,26 @@ public static class TestAutomation
         if (prisonerId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], prisonerId) is Pawn ppr && ValueCodec.FindThing(Find.Maps[0], slaveId) is Pawn psl)
         {
             Note($"summary: prisoner mode {ppr.guest.ExclusiveInteractionMode?.defName} nonexclusive [{string.Join(",", DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading.Where(d => d.isNonExclusiveInteraction && ppr.guest.IsInteractionEnabled(d)).Select(d => d.defName))}], slave mode {psl.guest.slaveInteractionMode?.defName}");
+        }
+        if (platformId >= 0 && Find.Maps.Count > 0)
+        {
+            Building_HoldingPlatform? sp2 = ValueCodec.FindThing(Find.Maps[0], platformId) as Building_HoldingPlatform;
+            CompHoldingPlatformTarget? ht = sp2?.HeldPawn?.TryGetComp<CompHoldingPlatformTarget>();
+            Pawn? hostile = ValueCodec.FindPawnAnywhere(hostileEntityId);
+            Note($"summary: anomaly held {sp2?.HeldPawn?.LabelShort}, mode {ht?.containmentMode}, bio {ht?.extractBioferrite}, study {sp2?.HeldPawn?.TryGetComp<CompStudiable>()?.studyEnabled}, hostile dead {hostile?.Dead}, at {hostile?.PositionHeld}");
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].zoneManager.AllZones.OfType<Zone_Fishing>().FirstOrDefault() is Zone_Fishing fz)
+        {
+            Note($"summary: fishing mode {fz.repeatMode} x{fz.repeatCount}, pause {fz.pauseWhenSatisfied}, owned fish {fz.OwnedFishCount}");
+        }
+        if (clipZoneIds.Count > 0 && Find.Maps.Count > 0)
+        {
+            Note("summary: clipjoin allowed " + string.Join(",", clipZoneIds.Select(id => (Find.Maps[0].zoneManager.AllZones.FirstOrDefault(z => z.ID == id) as Zone_Stockpile)?.settings.filter.AllowedDefCount.ToString() ?? "-")));
+        }
+        if (Find.Maps.Count > 0 && Find.Maps[0].zoneManager.AllZones.OfType<Zone_Stockpile>().Count() >= 15)
+        {
+            // Для вернувшегося клиента (номера складов сценария он не знает): все склады по порядку номеров.
+            Note("summary: stockpiles allowed " + string.Join(",", Find.Maps[0].zoneManager.AllZones.OfType<Zone_Stockpile>().OrderBy(z => z.ID).Select(z => z.settings.filter.AllowedDefCount)));
         }
         if (sliderThingId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], sliderThingId) is ThingWithComps sb)
         {

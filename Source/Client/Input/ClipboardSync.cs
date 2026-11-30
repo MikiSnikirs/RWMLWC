@@ -23,6 +23,10 @@ public static class ClipboardSync
     /// <summary>Очистить общие буферы (у всех игроков в одной и той же точке).</summary>
     public static void Reset()
     {
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("clipnoreset=1"))
+        {
+            return; // только тестовые прогоны: контроль — без очистки буферы вошедшего расходятся
+        }
         StorageCopied?.SetValue(null, false);
         CompGlower.ColorClipboard = null;
     }
