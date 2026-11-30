@@ -59,7 +59,9 @@ public sealed class DedicatedServerTests : IDisposable
     {
         Session s = NewSession();
         C c = Join(s, "A");
-        Assert.Contains("нет мира", Assert.IsType<RejectMessage>(c.Got.Single()).Detail);
+        RejectMessage reject = Assert.IsType<RejectMessage>(c.Got.Single());
+        Assert.Contains("нет мира", reject.Detail);
+        Assert.Equal(RejectReason.NoWorld, reject.Reason); // клиент предлагает создать или загрузить мир
         Assert.False(c.Conn.IsOpen);
     }
 

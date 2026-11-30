@@ -4760,9 +4760,27 @@ public static class TestAutomation
         Note($"entry: will connect to {cfg.serverHost}:{cfg.serverPort} in {cfg.connectDelaySec} s without a loaded game");
     }
 
+    private static Config? newWorldCfg;
+
     /// <summary>Раз в кадр в главном меню.</summary>
     public static void EntryFrame()
     {
+        // Ключ newworld=1: сервер пуст и без мира — как кнопка «Создать новый мир» окна подключения, только мир
+        // создаётся как «Быстрый тест» режима разработчика (без страниц выбора сценария).
+        if (newWorldCfg != null && LockstepClient.CurrentState == LockstepClient.State.Off
+            && LockstepClient.LastRejectReason == RWMLWC.Shared.Protocol.RejectReason.NoWorld && !LongEventHandler.AnyEventNowOrWaiting)
+        {
+            Config nw = newWorldCfg;
+            newWorldCfg = null;
+            Note("entry: server has no world (" + LockstepClient.LastReject + "): creating a new world, then connecting");
+            RWMLWC.Client.Net.NetworkGameMenu.JoinServerAfterLoad("", nw.playerName, "", nw.serverHost!, nw.serverPort, nw.thumbprint);
+            LongEventHandler.QueueLongEvent(() =>
+            {
+                Root_Play.SetupForQuickTestPlay();
+                PageUtility.InitGameStart();
+            }, "GeneratingMap", doAsynchronously: true, null);
+            return;
+        }
         Config? cfg = entryConnect;
         if (cfg == null || (cfg.serverHost == null && !cfg.steamAuto) || entryClock.ElapsedMilliseconds < cfg.connectDelaySec * 1000L)
         {
@@ -4778,6 +4796,10 @@ public static class TestAutomation
             Note("entry: joining a Steam friend who hosts an RWMLWC session");
             LockstepClient.Connect(ConnectToHostingFriend(), "steam friend", cfg.playerName);
             return;
+        }
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("newworld=1"))
+        {
+            newWorldCfg = cfg;
         }
         LockstepClient.Connect(cfg.serverHost!, cfg.serverPort, cfg.thumbprint, cfg.playerName);
     }

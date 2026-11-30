@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using RimWorld;
 using RWMLWC.Client.Sim;
 using RWMLWC.Net;
@@ -89,6 +90,15 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
     public override Vector2 InitialSize => new Vector2(560f, 310f);
     private string _password = "";
 
+    /// <summary>Окно сразу в состоянии «подключаюсь» (подключение уже запущено — после создания мира).</summary>
+    public Dialog_ServerJoin(string code, string name, string password) : this()
+    {
+        _code = code;
+        _name = name;
+        _password = password;
+        _started = true;
+    }
+
     public Dialog_ServerJoin()
     {
         doCloseX = true;
@@ -149,6 +159,26 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
                 LockstepClient.State.Connecting => "Подключаюсь...",
                 _ => "Сервер ответил, загружаю мир...",
             });
+            if (st == LockstepClient.State.Off && LockstepClient.LastRejectReason == RWMLWC.Shared.Protocol.RejectReason.NoWorld
+                && Current.ProgramState == ProgramState.Entry && valid)
+            {
+                // Пустой сервер без мира: первый игрок приносит свой — новая колония или сейв. Когда игра
+                // начнётся, подключение к этому же серверу запустится само, и мир станет миром сервера.
+                list.Label("Создайте колонию или загрузите сейв — когда игра начнётся, подключение к серверу произойдёт само, и этот мир станет миром сервера.");
+                string code = _code, name = _name.Trim(), password = _password;
+                if (list.ButtonText("Создать новый мир"))
+                {
+                    NetworkGameMenu.JoinServerAfterLoad(code, name, password, host, port, thumb);
+                    Close();
+                    Find.WindowStack.Add(new Page_SelectScenario());
+                }
+                if (list.ButtonText("Загрузить сейв"))
+                {
+                    NetworkGameMenu.JoinServerAfterLoad(code, name, password, host, port, thumb);
+                    Close();
+                    Find.WindowStack.Add(new Dialog_SaveFileList_Load());
+                }
+            }
             if (st == LockstepClient.State.Off && list.ButtonText("Ещё раз")) _started = false;
         }
         list.End();
@@ -160,10 +190,48 @@ internal static class NetworkGameMenu
     /// <summary>Сейв выбран через «Создать игру»: когда он загрузится, открыть сессию.</summary>
     internal static bool HostAfterLoad;
 
+    /// <summary>Сервер без мира: когда игра (новая колония или сейв) начнётся — подключиться к нему.</summary>
+    private static Action? joinAfterLoad;
+
+    internal static void JoinServerAfterLoad(string code, string name, string password, string host, int port, string thumb)
+    {
+        joinAfterLoad = () =>
+        {
+            void Go()
+            {
+                LockstepClient.ConnectPassword = password;
+                DirectConnect.Start(host, port, thumb, name);
+            }
+            Reconnect.Remember($"серверу {host}:{port}", Go);
+            Go();
+            Find.WindowStack.Add(new Dialog_ServerJoin(code, name, password));
+        };
+        Log.Message($"[RWMLWC] на сервере {host}:{port} нет мира: подключение — когда начнётся игра");
+    }
+
     /// <summary>Раз в кадр в загруженной игре.</summary>
+    /// <summary>Раз в кадр в главном меню: окно создания или загрузки закрыто без игры — подключение отменяется.</summary>
+    internal static void EntryFrame()
+    {
+        if (joinAfterLoad != null && !LongEventHandler.AnyEventNowOrWaiting
+            && !Find.WindowStack.Windows.Any(w => w is Page || w is Dialog_SaveFileList))
+        {
+            joinAfterLoad = null;
+            Log.Message("[RWMLWC] создание мира для сервера отменено");
+        }
+    }
+
     internal static void Frame()
     {
-        if (!HostAfterLoad || Current.ProgramState != ProgramState.Playing || LongEventHandler.AnyEventNowOrWaiting) return;
+        if (Current.ProgramState != ProgramState.Playing || LongEventHandler.AnyEventNowOrWaiting) return;
+        if (joinAfterLoad != null && LockstepClient.CurrentState == LockstepClient.State.Off)
+        {
+            Action go = joinAfterLoad;
+            joinAfterLoad = null;
+            go();
+            return;
+        }
+        if (!HostAfterLoad) return;
         HostAfterLoad = false;
         HostedSession.HostAndJoin();
     }

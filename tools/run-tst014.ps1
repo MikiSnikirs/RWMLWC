@@ -190,6 +190,13 @@ for ($c = 1; $c -le $Clients; $c++) {
         if ($c -eq 1) { $armTicks = $HostTicks; $extra = @('snapsender=1') }
         else { $saveLine = 'save='; $extra = @("connectdelay=$ConnectDelaySec") }
     }
+    if ($Scenario -eq 'newworld') {
+        # Пустой сервер без мира: c1 без сейва получает отказ «нет мира», создаёт новый мир и подключается сам;
+        # c2 (если есть) входит позже без сейва и получает мир от c1.
+        $armScenario = 'none'
+        $saveLine = 'save='
+        if ($c -eq 1) { $extra = @('connectdelay=5', 'newworld=1') } else { $extra = @("connectdelay=$ConnectDelaySec") }
+    }
     if ($Scenario -eq 'rejoin') {
         # c1 plays long and serves the world; c2 plays $Ticks, quits, and later comes back from the main menu.
         $armScenario = $RejoinScenario

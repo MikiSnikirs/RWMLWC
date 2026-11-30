@@ -157,6 +157,7 @@ public static class LockstepClient
         }
         playerName = name;
         LastReject = "";
+        LastRejectReason = RejectReason.Other;
         sentSpeed = -1;
         heldSpeed = -1;
         holdClock.Reset();
@@ -392,6 +393,7 @@ public static class LockstepClient
 
             case RejectMessage reject:
                 LastReject = reject.Detail; // B: окна подключения показывают причину (разрешение A 22:34)
+                LastRejectReason = reject.Reason;
                 TestAutomation.Note($"lockstep: REJECTED: {reject.Reason} {reject.Detail}");
                 Disconnect("сервер отказал");
                 break;
@@ -1066,6 +1068,9 @@ public static class LockstepClient
 
     /// <summary>Причина последнего отказа сервера (текст для игрока); пусто — отказа не было. Сбрасывается в <c>Connect</c>.</summary>
     public static string LastReject = "";
+
+    /// <summary>Причина последнего отказа (NoWorld — окно подключения предлагает создать или загрузить мир).</summary>
+    public static RejectReason LastRejectReason = RejectReason.Other;
 
     /// <summary>Пароль для следующего подключения (v6, T-068); задают окна подключения и хост сессии.</summary>
     public static string ConnectPassword = "";

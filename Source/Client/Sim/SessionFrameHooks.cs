@@ -17,6 +17,12 @@ public sealed class SessionFrameHooks : GameComponent
 
     public override void GameComponentUpdate()
     {
+        if (Current.ProgramState == ProgramState.Playing && Current.Game != null)
+        {
+            // Вне сессии: открыть сессию после «Создать игру» из сейва, подключиться к серверу без мира после
+            // создания колонии. С переносом хуков сюда (cf5e841) это стояло за проверкой сессии и не срабатывало.
+            RWMLWC.Client.Net.NetworkGameMenu.Frame();
+        }
         if (!LockstepClient.InSession || Current.ProgramState != ProgramState.Playing || Current.Game == null)
         {
             return;
@@ -30,6 +36,5 @@ public sealed class SessionFrameHooks : GameComponent
         RWMLWC.Client.World.CaravanSelfTest.Frame();
         RWMLWC.Client.World.ColonyChoice.Frame();
         RWMLWC.Client.Input.SharedWindows.Frame();
-        RWMLWC.Client.Net.NetworkGameMenu.Frame();
     }
 }
