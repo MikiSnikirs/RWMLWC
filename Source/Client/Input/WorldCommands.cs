@@ -1117,6 +1117,16 @@ public static class WorldCommands
             RWMLWC.Client.Sim.GravshipSession.ExecuteLand(ref r);
             return;
         }
+        if (op == VehicleCaravanSync.OpForm)
+        {
+            VehicleCaravanSync.ExecuteForm(ref r);
+            return;
+        }
+        if (op == VehicleCaravanSync.OpGroupBoard)
+        {
+            VehicleCaravanSync.ExecuteGroupBoard(ref r);
+            return;
+        }
         if (op == DryadCasteSync.OpCaste)
         {
             DryadCasteSync.Execute(ref r);

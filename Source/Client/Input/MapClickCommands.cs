@@ -46,6 +46,10 @@ public static class MapClickCommands
             return true;
         }
         Vector3 clickPos = UI.MouseMapPosition();
+        if (VehicleCaravanSync.IsGroupBoardClick(pawns, map, clickPos))
+        {
+            return true; // посадку группы ведёт VF своим меню; само меню уходит командой (VehicleCaravanSync)
+        }
         List<FloatMenuOption>? options = null;
         FloatMenuContext? context = null;
         try
