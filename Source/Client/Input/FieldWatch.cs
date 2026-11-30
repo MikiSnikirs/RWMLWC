@@ -136,6 +136,11 @@ public static class FieldWatch
         // Текстовые буферы полей ввода (uiMax…Buffer) — личное дело окна, их не передаём.
         Add(typeof(Dialog_AutoSlaughter), "DoAnimalRow", (_, args) => args[1] as AutoSlaughterConfig,
             "maxTotal", "maxMales", "maxMalesYoung", "maxFemales", "maxFemalesYoung", "allowSlaughterPregnant", "allowSlaughterBonded");
+        // Строка политики препаратов: флажки «зависимость», «развлечение», «по расписанию», поля «брать с собой»,
+        // «раз в N дней», ползунки «если настроение/отдых ниже» — пишутся прямо в DrugPolicyEntry (агент B, 30.11).
+        // Буфер текстового поля (takeToInventoryTempBuffer) — личное дело окна.
+        Add(typeof(Dialog_ManageDrugPolicies), "DoEntryRow", (_, args) => args[1] as DrugPolicyEntry,
+            "takeToInventory", "allowedForAddiction", "allowedForJoy", "allowScheduled", "daysFrequency", "onlyIfMoodBelow", "onlyIfJoyBelow");
         // Ползунки и переключатели на кнопках (агент B, 30.11; issue Multiplayer #798 «Target fuel level not synced»):
         // уровень топлива и «автозаправка», порог и «подавление» активности (Anomaly), целевой запас ресурса гена
         // (гемоген и т. п.) — пишутся прямо из GizmoOnGUI, мимо нажатия кнопки.
@@ -354,9 +359,12 @@ public static class FieldWatch
     }
 
     /// <summary>Для тестовых сценариев: выполнить body так, как его выполнил бы метод отрисовки method объекта instance (с теми же правилами наблюдения).</summary>
-    public static void RunAsDrawn(MethodBase method, object instance, Action body)
+    public static void RunAsDrawn(MethodBase method, object instance, Action body) => RunAsDrawnArgs(method, instance, Array.Empty<object>(), body);
+
+    /// <summary>То же с аргументами метода отрисовки (для наблюдений, которые берут объект из аргументов).</summary>
+    public static void RunAsDrawnArgs(MethodBase method, object? instance, object[] args, Action body)
     {
-        Prefix(method, instance, Array.Empty<object>(), out State state);
+        Prefix(method, instance!, args, out State state);
         try
         {
             body();

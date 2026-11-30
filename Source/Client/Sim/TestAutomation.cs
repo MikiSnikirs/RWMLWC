@@ -779,6 +779,16 @@ public static class TestAutomation
                     Note($"sliders: area color sent={LockstepClient.CommandsSent - before}, local {area.Color}");
                 }
             }));
+            sessionSteps.Enqueue((startTick + 600, "sliders: drug policy entry", () =>
+            {
+                DrugPolicy pol = Current.Game.drugPolicyDatabase.AllPolicies.OrderBy(p => p.id).First();
+                DrugPolicyEntry e = pol[0];
+                System.Reflection.MethodBase row = HarmonyLib.AccessTools.Method(typeof(Dialog_ManageDrugPolicies), "DoEntryRow");
+                int before = LockstepClient.CommandsSent;
+                // Как DoEntryRow: флажок «по расписанию» и «раз в N дней».
+                RunEntryRow(row, e, () => { e.allowScheduled = !e.allowScheduled; e.daysFrequency = 3f; });
+                Note($"sliders: drug entry {e.drug?.defName} sent={LockstepClient.CommandsSent - before}, local sched {e.allowScheduled}, days {e.daysFrequency}");
+            }));
             sessionSteps.Enqueue((startTick + 400, "sliders: drop from pod", () =>
             {
                 Map map = Find.CurrentMap ?? Find.Maps[0];
@@ -2393,6 +2403,10 @@ public static class TestAutomation
     private static int sliderThingId = -1;
     private static int podId = -1;
     private static int lampId = -1;
+
+    // Как метод отрисовки строки политики препаратов (args[1] — строка).
+    private static void RunEntryRow(System.Reflection.MethodBase row, DrugPolicyEntry e, Action body) =>
+        FieldWatch.RunAsDrawnArgs(row, null, new object[] { default(UnityEngine.Rect), e, 0 }, body);
     private static int prisonerId = -1;
     private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
@@ -4187,6 +4201,8 @@ public static class TestAutomation
             CompGlower? sg = (ValueCodec.FindThing(Find.Maps[0], lampId) as ThingWithComps)?.GetComp<CompGlower>();
             Area_Allowed? sa = Find.Maps[0].areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
             Note($"summary: sliders timetable2 {string.Join("", Enumerable.Range(0, 24).Select(h => scols.Count > 1 ? scols[1].timetable?.GetAssignment(h).defName[0] ?? '-' : '-'))}, glow {sg?.GlowColor}, area {sa?.Color}");
+            DrugPolicyEntry? de = Current.Game.drugPolicyDatabase.AllPolicies.OrderBy(p => p.id).FirstOrDefault()?[0];
+            Note($"summary: sliders drug {de?.drug?.defName} sched {de?.allowScheduled}, days {de?.daysFrequency}");
             Note($"summary: sliders fuel target {rc?.TargetFuelLevel:F1}, auto {rc?.allowAutoRefuel}, psyfocus {sp?.psychicEntropy?.TargetPsyfocus:F2}, limit {sp?.psychicEntropy?.limitEntropyAmount}");
         }
         if (dryadTreeId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], dryadTreeId) is ThingWithComps dtree)
