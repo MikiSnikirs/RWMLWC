@@ -7,6 +7,7 @@
 Сборка Miki со Steam-версии (348 модов, без Prepatcher — его 0Harmony 2.4.2 перекрывал Harmony 3.0 и ломал Pipette Tool: чёрный экран при старте колонии). Список — `docs/research/mods-miki-20261130-ModsConfig.xml` (собственный мод Miki убран). Два клиента, `colonychoice=join`, DLL текущего main (#287, #288, #291):
 - t105a `modmech`: хеши 942/942, исполнено 188/199 своих нажатий (не хватило тиков, как раньше);
 - t105b `modweapons`, t105c `modevents`, t105d `modwinclicks`: хеши 933/933 в каждом, сервер — только снимок при входе. В t105c события Oberonia Aurea (`OA_RK_DiplomaticOffices`, NRE) и Sparkling Worlds (`HuntingPartyArrivalSW`, `RaidOnArrivalSW`: World вместо Map) падают внутри модов, у обоих одинаково.
+Машины (t105e1, t105e2, `vehicles`, та же сборка): VVE Badger и BangBus — посадка водителем через меню, призыв, приказ «ехать» — хеши 933/933 в обоих, сервер — только снимок при входе. Редкое расхождение VF из ранних прогонов здесь не повторилось (2 из 2 чисто).
 `Mod/ModRatings.tsv`: +7 модов сборки (первичная проверка), 17 модов 0 → 4 по оружию и кнопкам построек; `tools/mod_ratings_evidence.py` учитывает этот список и прогоны t105.
 Экран модов: кнопка «Совместимость с RWMLWC» не нажималась — игра в конце `Page_ModsConfig.DoWindowContents` ставит невидимую кнопку на всё окно; кнопка перенесена в префикс (#291, проверено в Steam-версии со сборкой).
 

@@ -212,8 +212,8 @@ oganesson.secondary.immune.response	0	1
 ogre.ogrestack	0	1	
 opa.allspecialistscanwork	0	1	
 oskarpotocki.vanillafactionsexpanded.core	3	1	Части модуля Multiplayer Compatibility не подключаются («поведение животных», «постройки, требующие не строительного навыка»). Постройки, окна — без расхождений.
-oskarpotocki.vanillavehiclesexpanded	0	1	
-oskarpotocki.vanillavehiclesexpandedtier3	0	1	
+oskarpotocki.vanillavehiclesexpanded	4	1	Проверено без расхождений: посадка, призыв, поездка (BangBus — появление; t105e1–2).
+oskarpotocki.vanillavehiclesexpandedtier3	4	1	Проверено без расхождений: посадка водителем, призыв, поездка Badger (t105e1–2).
 oskarpotocki.vanillavehiclesexpandedupgrades	0	1	
 oskarpotocki.vfe.deserters	4	1	Проверено без расхождений: кнопки построек.
 oskarpotocki.vfe.empire	0	1	
@@ -288,7 +288,7 @@ shunter.uniquemeleeweapons	4	1	Проверено без расхождений:
 side1iner.traitslotsplus	0	1	
 sinnamon.moreritualrewards	0	1	
 slimesenpai.endlessgrowth	0	1	
-smashphil.vehicleframework	0	1	
+smashphil.vehicleframework	4	1	Исправлено: приказ «ехать» с расстановкой, пути машин в отдельном потоке, области путей в кадре. Посадка, призыв, поездка — без расхождений (t105e1–2). В ранних прогонах редкое расхождение посреди поездки (~1 из 3) — не найдено.
 solaris.ratkinracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
 srxf.deadmanswitch.legion	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
 statistno1.personabond	0	1	
