@@ -48,6 +48,7 @@ public static class ValueCodec
     private const byte KAutoSlaughter = 30;
     private const byte KThingComp = 31; // компонент вещи: номер вещи, номер компонента, тип (агент B, 30.11)
     private const byte KGene = 32; // ген пешки: номер пешки, loadID гена
+    private const byte KDrugEntry = 33; // строка политики препаратов: номер политики, номер строки, препарат
 
     // Чей это фильтр: зоны-склада, вещи с настройками хранения, счёта, политики.
     private const byte OwnerZone = 1;
@@ -405,6 +406,15 @@ public static class ValueCodec
                 ThingComp? comp = parent != null && index >= 0 && index < parent.AllComps.Count ? parent.AllComps[index] : null;
                 return comp != null && comp.GetType().FullName == typeName ? comp : null;
             }
+            case KDrugEntry:
+            {
+                int policyId = r.ReadInt32();
+                int index = r.ReadInt32();
+                string drug = r.ReadString();
+                DrugPolicy? policy = Current.Game.drugPolicyDatabase.AllPolicies.Find(p => p.id == policyId);
+                DrugPolicyEntry? entry = policy != null && index >= 0 && index < policy.Count ? policy[index] : null;
+                return entry != null && (entry.drug?.defName ?? "") == drug ? entry : null;
+            }
             case KGene:
             {
                 Pawn? owner = FindPawnAnywhere(r.ReadInt32());
@@ -533,6 +543,24 @@ public static class ValueCodec
                 w.WriteInt32(index);
                 w.WriteString(comp.GetType().FullName ?? "");
                 return true;
+            }
+            case DrugPolicyEntry drugEntry:
+            {
+                foreach (DrugPolicy policy in Current.Game.drugPolicyDatabase.AllPolicies)
+                {
+                    for (int i = 0; i < policy.Count; i++)
+                    {
+                        if (ReferenceEquals(policy[i], drugEntry))
+                        {
+                            w.WriteByte(KDrugEntry);
+                            w.WriteInt32(policy.id);
+                            w.WriteInt32(i);
+                            w.WriteString(drugEntry.drug?.defName ?? "");
+                            return true;
+                        }
+                    }
+                }
+                return false; // строка ещё не в политике (окно её только собирает)
             }
             case Gene gene when gene.pawn != null:
                 w.WriteByte(KGene);

@@ -1127,6 +1127,11 @@ public static class WorldCommands
             PawnNameSync.Execute(ref r);
             return;
         }
+        if (op == ColorPickSync.OpColor)
+        {
+            ColorPickSync.Execute(ref r);
+            return;
+        }
         if (op == ContentsDropSync.OpDrop)
         {
             ContentsDropSync.Execute(ref r);

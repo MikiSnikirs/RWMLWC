@@ -754,6 +754,60 @@ public static class TestAutomation
         if (cfg.issuer && cfg.scenario == "sliders")
         {
             // Вкладка содержимого капсулы (issue Multiplayer #221): выбросить часть стопки.
+            sessionSteps.Enqueue((startTick + 500, "sliders: timetable paste + colors", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                List<Pawn> cols = map.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).ToList();
+                PawnColumnWorker_CopyPasteTimetable worker = new PawnColumnWorker_CopyPasteTimetable();
+                HarmonyLib.AccessTools.Method(typeof(PawnColumnWorker_CopyPasteTimetable), "CopyFrom").Invoke(worker, new object[] { cols[0] });
+                int before = LockstepClient.CommandsSent;
+                HarmonyLib.AccessTools.Method(typeof(PawnColumnWorker_CopyPasteTimetable), "PasteTo").Invoke(worker, new object[] { cols[1] });
+                Note($"sliders: timetable paste sent={LockstepClient.CommandsSent - before}, local hour0 {cols[1].timetable.GetAssignment(0).defName}");
+                if (ValueCodec.FindThing(map, lampId) is ThingWithComps lamp && lamp.GetComp<CompGlower>() is CompGlower glower)
+                {
+                    Dialog_GlowerColorPicker gd = new Dialog_GlowerColorPicker(glower, new List<CompGlower>(), Widgets.ColorComponents.All, Widgets.ColorComponents.All);
+                    before = LockstepClient.CommandsSent;
+                    HarmonyLib.AccessTools.Method(typeof(Dialog_GlowerColorPicker), "SaveColor").Invoke(gd, new object[] { new UnityEngine.Color(1f, 0.2f, 0.2f, 1f) });
+                    Note($"sliders: glower color sent={LockstepClient.CommandsSent - before}, local {glower.GlowColor}");
+                }
+                Area_Allowed? area = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+                if (area != null)
+                {
+                    Dialog_AllowedAreaColorPicker ad = new Dialog_AllowedAreaColorPicker(area);
+                    before = LockstepClient.CommandsSent;
+                    HarmonyLib.AccessTools.Method(typeof(Dialog_AllowedAreaColorPicker), "SaveColor").Invoke(ad, new object[] { new UnityEngine.Color(0.1f, 0.9f, 0.1f, 1f) });
+                    Note($"sliders: area color sent={LockstepClient.CommandsSent - before}, local {area.Color}");
+                }
+            }));
+            sessionSteps.Enqueue((startTick + 700, "sliders: tab checkboxes", () =>
+            {
+                Map map = Find.CurrentMap ?? Find.Maps[0];
+                if (ValueCodec.FindThing(map, turbineId) is ThingWithComps wt && wt.TryGetComp<CompAutoCut>() is CompAutoCut ac)
+                {
+                    System.Reflection.MethodBase m = HarmonyLib.AccessTools.Method(typeof(ITab_WindTurbineAutoCut), "DrawAutoCutOptions");
+                    int before = LockstepClient.CommandsSent;
+                    FieldWatch.RunAsDrawnArgs(m, null, new object[] { 0f, 0f, ac }, () => ac.autoCut = !ac.autoCut);
+                    Note($"sliders: turbine autocut sent={LockstepClient.CommandsSent - before}, local {ac.autoCut}");
+                }
+                if (ValueCodec.FindThing(map, geneBankId) is ThingWithComps gb && gb.TryGetComp<CompGenepackContainer>() is CompGenepackContainer gc)
+                {
+                    SelectOnly(gb);
+                    System.Reflection.MethodBase m = HarmonyLib.AccessTools.Method(typeof(ITab_ContentsGenepackHolder), "DoItemsLists");
+                    int before = LockstepClient.CommandsSent;
+                    FieldWatch.RunAsDrawn(m, InspectTabManager.GetSharedInstance(typeof(ITab_ContentsGenepackHolder)), () => gc.autoLoad = !gc.autoLoad);
+                    Note($"sliders: genebank autoload sent={LockstepClient.CommandsSent - before}, local {gc.autoLoad}");
+                }
+            }));
+            sessionSteps.Enqueue((startTick + 600, "sliders: drug policy entry", () =>
+            {
+                DrugPolicy pol = Current.Game.drugPolicyDatabase.AllPolicies.OrderBy(p => p.id).First();
+                DrugPolicyEntry e = pol[0];
+                System.Reflection.MethodBase row = HarmonyLib.AccessTools.Method(typeof(Dialog_ManageDrugPolicies), "DoEntryRow");
+                int before = LockstepClient.CommandsSent;
+                // Как DoEntryRow: флажок «по расписанию» и «раз в N дней».
+                RunEntryRow(row, e, () => { e.allowScheduled = !e.allowScheduled; e.daysFrequency = 3f; });
+                Note($"sliders: drug entry {e.drug?.defName} sent={LockstepClient.CommandsSent - before}, local sched {e.allowScheduled}, days {e.daysFrequency}");
+            }));
             sessionSteps.Enqueue((startTick + 400, "sliders: drop from pod", () =>
             {
                 Map map = Find.CurrentMap ?? Find.Maps[0];
@@ -1302,6 +1356,27 @@ public static class TestAutomation
                             podId = pod.thingIDNumber;
                             Note($"sliders: pod {pod.thingIDNumber} at {pc}, steel {pod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}");
                         }
+                        ThingDef? lampDef = DefDatabase<ThingDef>.GetNamedSilentFail("StandingLamp");
+                        if (lampDef != null)
+                        {
+                            IntVec3 lc = CellFinder.StandableCellNear(m0.Center + new IntVec3(-6, 0, 6), m0, 12f, x => x.GetEdifice(m0) == null && x.GetFirstItem(m0) == null && x.GetPlant(m0) == null);
+                            Thing lamp = GenSpawn.Spawn(ThingMaker.MakeThing(lampDef, lampDef.MadeFromStuff ? GenStuff.DefaultStuffFor(lampDef) : null), lc, m0);
+                            lamp.SetFaction(Faction.OfPlayer);
+                            lampId = lamp.thingIDNumber;
+                        }
+                        foreach ((string defName, bool turbine) in new[] { ("WindTurbine", true), ("GeneBank", false) })
+                        {
+                            ThingDef? bd = DefDatabase<ThingDef>.GetNamedSilentFail(defName);
+                            if (bd == null) continue;
+                            IntVec3 bc = CellFinder.StandableCellNear(m0.Center + new IntVec3(turbine ? 12 : -12, 0, 0), m0, 15f, x => GenAdj.OccupiedRect(x, Rot4.North, bd.size).Cells.All(cc => cc.InBounds(m0) && cc.Standable(m0) && cc.GetEdifice(m0) == null && cc.GetFirstItem(m0) == null && cc.GetPlant(m0) == null));
+                            Thing bt = GenSpawn.Spawn(ThingMaker.MakeThing(bd, bd.MadeFromStuff ? GenStuff.DefaultStuffFor(bd) : null), bc, m0);
+                            bt.SetFaction(Faction.OfPlayer);
+                            if (turbine) turbineId = bt.thingIDNumber; else geneBankId = bt.thingIDNumber;
+                        }
+                        // Расписание первого колониста отличается от второго (до сессии, у обоих одинаково).
+                        Pawn tp = m0.mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).First();
+                        for (int h = 0; h < 6; h++) tp.timetable?.SetAssignment(h, TimeAssignmentDefOf.Joy);
+                        if (!m0.areaManager.AllAreas.OfType<Area_Allowed>().Any()) m0.areaManager.TryMakeNewAllowed(out Area_Allowed _);
                         break;
                     }
                 case "dryad":
@@ -2355,6 +2430,13 @@ public static class TestAutomation
     private static int dryadTreeId = -1;
     private static int sliderThingId = -1;
     private static int podId = -1;
+    private static int lampId = -1;
+    private static int turbineId = -1;
+    private static int geneBankId = -1;
+
+    // Как метод отрисовки строки политики препаратов (args[1] — строка).
+    private static void RunEntryRow(System.Reflection.MethodBase row, DrugPolicyEntry e, Action body) =>
+        FieldWatch.RunAsDrawnArgs(row, null, new object[] { default(UnityEngine.Rect), e, 0 }, body);
     private static int prisonerId = -1;
     private static readonly List<int> bedIds = new List<int>();
     private static int slaveId = -1;
@@ -4145,6 +4227,13 @@ public static class TestAutomation
             {
                 Note($"summary: sliders pod steel {spod.TryGetComp<CompTransporter>()?.innerContainer.TotalStackCountOfDef(ThingDefOf.Steel)}, steel on map {Find.Maps[0].listerThings.ThingsOfDef(ThingDefOf.Steel).Sum(x => x.stackCount)}");
             }
+            List<Pawn> scols = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).ToList();
+            CompGlower? sg = (ValueCodec.FindThing(Find.Maps[0], lampId) as ThingWithComps)?.GetComp<CompGlower>();
+            Area_Allowed? sa = Find.Maps[0].areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+            Note($"summary: sliders timetable2 {string.Join("", Enumerable.Range(0, 24).Select(h => scols.Count > 1 ? scols[1].timetable?.GetAssignment(h).defName[0] ?? '-' : '-'))}, glow {sg?.GlowColor}, area {sa?.Color}");
+            DrugPolicyEntry? de = Current.Game.drugPolicyDatabase.AllPolicies.OrderBy(p => p.id).FirstOrDefault()?[0];
+            Note($"summary: sliders turbine autocut {(ValueCodec.FindThing(Find.Maps[0], turbineId) as ThingWithComps)?.TryGetComp<CompAutoCut>()?.autoCut}, genebank autoload {(ValueCodec.FindThing(Find.Maps[0], geneBankId) as ThingWithComps)?.TryGetComp<CompGenepackContainer>()?.autoLoad}");
+            Note($"summary: sliders drug {de?.drug?.defName} sched {de?.allowScheduled}, days {de?.daysFrequency}");
             Note($"summary: sliders fuel target {rc?.TargetFuelLevel:F1}, auto {rc?.allowAutoRefuel}, psyfocus {sp?.psychicEntropy?.TargetPsyfocus:F2}, limit {sp?.psychicEntropy?.limitEntropyAmount}");
         }
         if (dryadTreeId >= 0 && Find.Maps.Count > 0 && ValueCodec.FindThing(Find.Maps[0], dryadTreeId) is ThingWithComps dtree)
