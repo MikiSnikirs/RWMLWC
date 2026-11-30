@@ -521,6 +521,47 @@ namespace Multiplayer.Client
         public static global::Multiplayer.API.ISyncField Field(System.Type targetType, string instancePath, string fieldName) =>
             global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(targetType,
                 string.IsNullOrEmpty(instancePath) ? fieldName : instancePath + "/" + fieldName);
+
+        /// <summary>Поле по пути «Тип/поле» (Dub's Mint Menus/Minimap: MP_Util.SyncField через Compatibility).</summary>
+        public static SyncField Field(System.Type targetType, string memberPath) =>
+            new SyncField(global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(targetType, memberPath));
+    }
+
+    /// <summary>
+    /// Синхронное поле в виде, в каком его берут моды Dub (MP_Util): SetBufferChanges у объекта и
+    /// статический Watch(поле, объект, индекс). Внутри — поле RWMLWC из MP API.
+    /// </summary>
+    public sealed class SyncField
+    {
+        internal readonly global::Multiplayer.API.ISyncField inner;
+
+        internal SyncField(global::Multiplayer.API.ISyncField inner)
+        {
+            this.inner = inner;
+        }
+
+        public SyncField SetBufferChanges()
+        {
+            inner.SetBufferChanges();
+            return this;
+        }
+
+        public static void Watch(SyncField field, object? target, object? index) => field.inner.Watch(target, index);
+    }
+
+    /// <summary>Синхронный метод по типу и имени (Dub's Mint: MP_Util.Register).</summary>
+    public static class SyncMethod
+    {
+        public static global::Multiplayer.API.ISyncMethod Register(System.Type type, string methodOrPropertyName, global::Multiplayer.API.SyncType[]? argTypes = null) =>
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncMethod(type, methodOrPropertyName, argTypes);
+    }
+
+    /// <summary>Начало и конец отслеживания полей при отрисовке окна (Dub's Mint: MP_Util.FieldWatchPrefix/Postfix).</summary>
+    public static class SyncFieldUtil
+    {
+        public static void FieldWatchPrefix() => global::Multiplayer.Common.MultiplayerAPIBridge.Instance.WatchBegin();
+
+        public static void FieldWatchPostfix() => global::Multiplayer.Common.MultiplayerAPIBridge.Instance.WatchEnd();
     }
 
     /// <summary>Поля Multiplayer, которые берёт Compatibility (VPE: ползунки пси-фокуса на своей панели).</summary>
@@ -552,6 +593,17 @@ namespace Multiplayer.Client.Compatibility
     public static class StartupSettings
     {
         public static void Register(string name, System.Func<int> current, System.Func<int> options) { }
+    }
+
+    /// <summary>
+    /// Перенос «владельца» вещи между картами со своим временем (Alpha Genes: телепорт вещей в карман).
+    /// В RWMLWC время одно на все карты — переносить нечего: Capture ничего не запоминает, Move ничего не делает.
+    /// </summary>
+    public static class OwnedThingTransfer
+    {
+        public static object? Capture(Verse.Thing thing) => null;
+
+        public static bool Move(object? capture, Verse.Map map) => false;
     }
 }
 
