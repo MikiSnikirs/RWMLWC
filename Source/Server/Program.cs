@@ -227,13 +227,23 @@ internal static class Program
             Console.WriteLine("  через интернет:    " + main);
             lines.Add("Через интернет: " + main);
         }
-        foreach (IPAddress ip in LocalAddresses())
+        (List<IPAddress> lan, List<IPAddress> other) = LocalAddresses();
+        foreach (IPAddress ip in lan)
         {
             string code = ConnectionCode.Format(ip.ToString(), port, thumbprint);
             main ??= code;
             Console.WriteLine("  в локальной сети:  " + code);
             lines.Add("В локальной сети: " + code);
         }
+        foreach (IPAddress ip in other)
+        {
+            string code = ConnectionCode.Format(ip.ToString(), port, thumbprint);
+            main ??= code;
+            Console.WriteLine("  другие сети (VPN): " + code);
+            lines.Add("Другие сети (VPN — Radmin, ZeroTier и т.п.; WSL/Hyper-V друзьям не подходят): " + code);
+        }
+        if (other.Count > 0)
+            Console.WriteLine("                     «другие сети» — для игры через VPN (Radmin VPN, ZeroTier, Tailscale); адреса WSL/Hyper-V друзьям не подходят.");
         if (publicHost == null)
         {
             Console.WriteLine("  через интернет:    впишите в server.txt «public_host = auto» (адрес узнается сам через api.ipify.org)");
@@ -333,10 +343,10 @@ internal static class Program
     }
 
     /// <summary>
-    /// Адреса в локальной сети. Сначала адаптеры со шлюзом (настоящая сеть, роутер); виртуальные без шлюза
-    /// (WSL, Hyper-V, VPN-заглушки) — только если других нет: их код друзьям не подходит.
+    /// Адреса в локальной сети: сначала адаптеры со шлюзом (настоящая сеть, роутер), затем без шлюза — через них
+    /// работают игровые VPN (Radmin VPN, ZeroTier, Tailscale), но так же выглядят WSL и Hyper-V.
     /// </summary>
-    private static IEnumerable<IPAddress> LocalAddresses()
+    private static (List<IPAddress> lan, List<IPAddress> other) LocalAddresses()
     {
         var withGateway = new List<IPAddress>();
         var other = new List<IPAddress>();
@@ -354,9 +364,8 @@ internal static class Program
         catch (NetworkInformationException)
         {
         }
-        if (withGateway.Count > 0) return withGateway;
-        if (other.Count > 0) return other;
-        return new[] { IPAddress.Loopback };
+        if (withGateway.Count == 0 && other.Count == 0) withGateway.Add(IPAddress.Loopback);
+        return (withGateway, other);
     }
 
     private const string Help =
