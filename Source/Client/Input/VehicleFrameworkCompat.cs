@@ -51,6 +51,20 @@ internal static class VehicleFrameworkCompat
             // разных тиках, и машина едет по-разному (rf-vve: расхождение позиций вещей посреди поездки). В сессии поток
             // считается недоступным — VF идёт штатным путём без потока (как с выключенным debugUseMultithreading).
             Type? pathing = AccessTools.TypeByName("Vehicles.VehiclePathingSystem");
+            // Области путей машин VF перестраивает в MapComponentUpdate — в кадре, у игроков в разные моменты между
+            // тиками (без потока — прямо там же). В сессии — в тике карты (как RWMLWC делает и с областями игры).
+            MethodInfo? update = pathing == null ? null : AccessTools.DeclaredMethod(pathing, "MapComponentUpdate");
+            MethodInfo? tick = pathing == null ? null : AccessTools.DeclaredMethod(pathing, "MapComponentTick");
+            updateRegions = pathing == null ? null : AccessTools.Method(pathing, "UpdateRegions");
+            if (update != null && tick != null && updateRegions != null)
+            {
+                RwmlwcMod.HarmonyInstance.Patch(update, prefix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(NotInFrameInSession)));
+                RwmlwcMod.HarmonyInstance.Patch(tick, postfix: new HarmonyMethod(typeof(VehicleFrameworkCompat), nameof(RegionsInTick)));
+            }
+            else
+            {
+                Log.Warning("[RWMLWC] Vehicle Framework: не найдены MapComponentUpdate/Tick/UpdateRegions — области путей машин перестраиваются в кадре");
+            }
             foreach (string prop in new[] { "ThreadAlive", "ThreadAvailable" })
             {
                 MethodInfo? getter = pathing == null ? null : AccessTools.PropertyGetter(pathing, prop);
@@ -68,6 +82,18 @@ internal static class VehicleFrameworkCompat
         catch (Exception ex)
         {
             Log.Warning("[RWMLWC] Vehicle Framework: патч не поставлен: " + ex.Message);
+        }
+    }
+
+    private static MethodInfo? updateRegions;
+
+    private static bool NotInFrameInSession() => RWMLWC.Client.Sim.LockstepClient.CurrentState == RWMLWC.Client.Sim.LockstepClient.State.Off;
+
+    private static void RegionsInTick(object __instance)
+    {
+        if (RWMLWC.Client.Sim.LockstepClient.CurrentState != RWMLWC.Client.Sim.LockstepClient.State.Off)
+        {
+            updateRegions?.Invoke(__instance, null);
         }
     }
 
