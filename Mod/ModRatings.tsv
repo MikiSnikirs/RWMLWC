@@ -1,12 +1,12 @@
 # RWMLWC: совместимость модов. packageId	уровень 0-5	первичная проверка (1 — загружался в сессии двух игроков без расхождений)	примечание
 # 0 не проверен; 1 ломает мультиплеер / нельзя починить; 2 вызывает десинк / сложно починить; 3 может быть пофикшен / десинк при определённых условиях; 4 в основном работает / случайный десинк; 5 идеально работает / починенный
-# Проверки: машина B, RimWorld 1.7.5021, сборки 3836442447 и 3844633822 (журнал B и docs/research/mods-*.md), 2026-11-29.
+# Проверки: машина B, RimWorld 1.7.5021, сборки 3836442447, 3844633822 и сборка Miki 30.11 (docs/research/mods-miki-20261130-ModsConfig.xml) (журнал B и docs/research/mods-*.md), 2026-11-29, 2026-11-30.
 4loris4.morelinkables	0	1	
 7h0m4s.rimworldreadablenumbers	0	1	
 adaptive.storage.framework	4	1	Проверено без расхождений: окна (вкладка содержимого), нажатие «выбросить» — без расхождений.
 aelanna.betterpyromania	0	1	
 aelanna.eccentrictech.core	0	1	
-aelanna.eccentrictech.foxysarmory2	0	1	
+aelanna.eccentrictech.foxysarmory2	4	1	Проверено без расхождений: оружие и бой.
 albion.sparklingworlds.full	4	1	Проверено без расхождений: поселение фракции: генерация карты.
 alias.degeneralizework	0	1	
 alias.doormats	0	1	
@@ -19,9 +19,9 @@ andromeda.packablecontainers	0	1
 andromeda.usefulmarks	0	1	
 aoba.deadmanswitch.ancientcorps	4	1	Проверено без расхождений: задания; оружие и бой.
 aoba.deadmanswitch.core	4	1	Проверено без расхождений: задания; оружие и бой; события.
-aoba.deadmanswitch.expedition	0	1	
+aoba.deadmanswitch.expedition	4	1	Проверено без расхождений: оружие и бой. При загрузке нет класса DMSE.CompTransferConsole — версии модов DMS не совпадают.
 aoba.deadmanswitch.synthetic	0	1	
-aoba.deadmanswitch.taktikmagier	0	1	
+aoba.deadmanswitch.taktikmagier	4	1	Проверено без расхождений: оружие и бой.
 aoba.fortress.industrial	3	1	Модуль Multiplayer Compatibility не подключается (в моде нет нужного метода).
 aoba.fortress.industrial.citadel	0	1	
 aoba.framework	4	1	Проверено без расхождений: задания; постройки и их кнопки; события.
@@ -41,14 +41,14 @@ azzyh.weaponlibrary	0	1
 balistafreak.stopdropandroll	0	1	
 bamba.allbambamelee.tiered	4	1	Проверено без расхождений: оружие и бой.
 battyvanthe.concertsforall	0	1	
-berserk.deadmanswitch.experimentalweapons	0	1	
+berserk.deadmanswitch.experimentalweapons	4	1	Проверено без расхождений: оружие и бой.
 blackphoenix.traitsgiveaptitude	0	1	
 bodilpwnz.animalbiosculpter	0	1	
 bodlosh.weaponstats	0	1	
 breadmo.cinders	5	1	Исправлено: модуль совместимости падал каждый кадр (рассказчик). Постройки, кнопки, раса-колонист — без расхождений.
 caesarv6.damageindicators	0	1	
 carnysenpai.traitraritycolors	0	1	
-cat.stellicarsenal	0	1	
+cat.stellicarsenal	4	1	Проверено без расхождений: оружие и бой.
 ccl.patchoperation.highlander	0	1	
 cephalopod.deadmanswitch.moresynthetics	0	1	
 cephalopod.deadmanswitch.synthriada	4	1	Проверено без расхождений: постройки и их кнопки.
@@ -68,7 +68,7 @@ darthsergeant.nursejob	0	1
 defi.generipper	0	1	
 det.halffoot	0	1	
 det.stoneborn	0	1	
-det.voltweaponry	0	1	
+det.voltweaponry	4	1	Проверено без расхождений: оружие и бой.
 dubwise.dubsappareltweaks	0	1	
 dubwise.dubsbreakmod	0	1	
 dubwise.dubsmintmenus	4	1	Проверено без расхождений: главные окна — без расхождений.
@@ -103,14 +103,14 @@ hailuan.iwbb	0	1
 hobtook.mortaraccuracy	0	1	
 hobtook.tradeui	0	1	
 holdthegrenades.1trickponyta	0	1	
-icc.aov.indtjug	0	1	
-icc.fov.elves	0	1	
+icc.aov.indtjug	4	1	Проверено без расхождений: оружие и бой.
+icc.fov.elves	4	1	Проверено без расхождений: оружие и бой.
 ih.clean.textures	0	1	
 imranfish.xmlextensions	0	1	
 issaczhuang.muzzleflash	0	1	
 iworosiak.holsters	0	1	
 jamaicancastle.rf.fertilefields	0	1	
-jangjinwook1.boltriflearsenal	0	1	
+jangjinwook1.boltriflearsenal	4	1	Проверено без расхождений: оружие и бой.
 janson.weapontech	4	1	Проверено без расхождений: оружие и бой.
 javier.culturalcouture	0	1	
 jaxe.bubbles	0	1	
@@ -120,18 +120,19 @@ jintuzilamian.hairstyle.afuwomenshairstyles	0	1
 jiopaba.fences	0	1	
 jiopaba.fencetab	0	1	
 jomar.pawncompatibilityeditor	0	1	
+jongsh.endlesshorizon	0	1	
 jpt.openthewindows	0	1	
 kahirdragoon.rimefellercompatpatch11111	0	1	
 kaitorisenkou.whatstodaysmenu	0	1	
-kalospacer.dragonianmix	0	1	
+kalospacer.dragonianmix	4	1	Проверено без расхождений: оружие и бой.
 karvinen.tablesplus	0	1	
 katavrik.crashlanding	4	1	Проверено без расхождений: события.
 kathanon.showweapontallies	0	1	
 keyz182.keyzallowutilities	4	1	Проверено без расхождений: постройки и их кнопки.
-killerbot.armagear	0	1	
-killerbot.armagearcdlc	0	1	
-killerbot.hidzm66	0	1	
-killerbot.hidzm7	0	1	
+killerbot.armagear	4	1	Проверено без расхождений: кнопки построек, оружие и бой.
+killerbot.armagearcdlc	4	1	Проверено без расхождений: оружие и бой.
+killerbot.hidzm66	4	1	Проверено без расхождений: оружие и бой.
+killerbot.hidzm7	4	1	Проверено без расхождений: оружие и бой.
 kittahkhan.grazeup	0	1	
 kupa.alphagenesintegrated	0	1	
 lazyfridaystudio.genesexpandedhorns	0	1	
@@ -154,6 +155,7 @@ mehni.numbers	0	1
 mehni.pickupandhaul	0	1	
 meltup.beautifuloutdoors	0	1	
 memegoddess.mealsonwheels	0	1	
+memegoddess.pickupandhaul	0	1	
 memegoddess.replacestuff	0	1	
 merthsoft.timeofdayswitch	4	1	Проверено без расхождений: постройки и их кнопки.
 metalocif.anomalystudyreveal	0	1	
@@ -163,7 +165,7 @@ milple.expertstairs	0	1
 mlie.animalharvestingspot	0	1	
 mlie.badcanbegood	0	1	
 mlie.catshuntforfun	0	1	
-mlie.combatenthusiastscollection	0	1	
+mlie.combatenthusiastscollection	4	1	Проверено без расхождений: оружие и бой.
 mlie.cutplantsbeforebuilding	0	1	
 mlie.decorativecliffs	0	1	
 mlie.eggincubator	0	1	
@@ -210,7 +212,10 @@ oganesson.secondary.immune.response	0	1
 ogre.ogrestack	0	1	
 opa.allspecialistscanwork	0	1	
 oskarpotocki.vanillafactionsexpanded.core	3	1	Части модуля Multiplayer Compatibility не подключаются («поведение животных», «постройки, требующие не строительного навыка»). Постройки, окна — без расхождений.
-oskarpotocki.vfe.deserters	0	1	
+oskarpotocki.vanillavehiclesexpanded	0	1	
+oskarpotocki.vanillavehiclesexpandedtier3	0	1	
+oskarpotocki.vanillavehiclesexpandedupgrades	0	1	
+oskarpotocki.vfe.deserters	4	1	Проверено без расхождений: кнопки построек.
 oskarpotocki.vfe.empire	0	1	
 oskarpotocki.vfe.pirates	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
 overpl.animalsarcophagus	0	1	
@@ -232,7 +237,6 @@ ponpeco.pfsf	4	1	Проверено без расхождений: хранил�
 ponpeco.ponpecoaccessories	0	1	
 ponpeco.pphair	0	1	
 proxyer.desurgeries.desurgeries	0	1	
-psizmo.xenotype.vaelkhur	0	1	
 pyrce.mass.graves.continued	0	1	
 rabiosus.drawfromcenter	0	1	
 rabiosus.minesight	0	1	
@@ -284,6 +288,7 @@ shunter.uniquemeleeweapons	4	1	Проверено без расхождений:
 side1iner.traitslotsplus	0	1	
 sinnamon.moreritualrewards	0	1	
 slimesenpai.endlessgrowth	0	1	
+smashphil.vehicleframework	0	1	
 solaris.ratkinracemod	4	1	Проверено без расхождений: раса-колонист, бой — без расхождений.
 srxf.deadmanswitch.legion	4	1	Проверено без расхождений: постройки и их кнопки; оружие и бой.
 statistno1.personabond	0	1	
@@ -294,6 +299,7 @@ tac.genetrader	0	1
 teiwaz.uyfg	0	1	
 telardo.pipettetool	0	1	
 telardo.romanceontherim	0	1	
+telkir.tmods.morefloors	0	1	
 thesepeople.usefulrelics	0	1	
 tixiv.whoshotmylegoff	0	1	
 tot.celetech.mkiii	4	1	Проверено без расхождений: постройки и их кнопки; вкладки улучшений турелей, кнопки — без расхождений.
@@ -333,7 +339,7 @@ vanillaexpanded.vwehw	0	1
 vanillaexpanded.vwel	0	1	
 vanillaexpanded.vwenl	0	1	
 vanillaracesexpanded.customicons	0	1	
-vortex.customizeweapon	0	1	
+vortex.customizeweapon	4	1	Проверено без расхождений: кнопки построек.
 weilbyte.snapout	0	1	
 won.hair	0	1	
 won2.hair	0	1	

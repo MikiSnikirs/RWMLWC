@@ -12,7 +12,7 @@ REPO = r'E:\claude\RWMLWC'
 def active(path):
     t = open(path, encoding='utf-8').read().split('<knownExpansions>')[0]
     return [x.strip().lower() for x in re.findall(r'<li>([^<]+)</li>', t)]
-lists = {'p1': active(REPO + r'\docs\research\mods-3836442447-ModsConfig-all-compat.xml'), 'p2': active(REPO + r'\docs\research\mods-3844633822-ModsConfig.xml')}
+lists = {'p1': active(REPO + r'\docs\research\mods-3836442447-ModsConfig-all-compat.xml'), 'p2': active(REPO + r'\docs\research\mods-3844633822-ModsConfig.xml'), 'p3': active(REPO + r'\docs\research\mods-miki-20261130-ModsConfig.xml')}
 mods = {}
 for d in os.listdir(WS):
     ab = os.path.join(WS, d, 'About', 'About.xml')
@@ -25,7 +25,7 @@ for d in os.listdir(WS):
     except Exception: pass
 byname = {v['name'].lower(): k for k, v in mods.items()}
 # defName -> packageId (only mods from the lists)
-want = set(lists['p1']) | set(lists['p2'])
+want = set(lists['p1']) | set(lists['p2']) | set(lists['p3'])
 def2mod = {}
 for pid in want:
     m = mods.get(pid)
@@ -41,7 +41,7 @@ for pid in want:
 ev = {}
 def add(pid, what):
     if pid: ev.setdefault(pid, set()).add(what)
-runs = {'modmech': ['t098b', 't087p1', 'cache1', 'cache2', 't103a'], 'modweapons': ['t103b'], 'modevents': ['t103c'], 'modwinclicks': ['t100c', 't103d'], 'modsites': ['t099b', 't099c', 't101k', 't101n'], 'gravship': ['t102a']}
+runs = {'modmech': ['t098b', 't087p1', 'cache1', 'cache2', 't103a', 't105a'], 'modweapons': ['t103b', 't105b'], 'modevents': ['t103c', 't105c'], 'modwinclicks': ['t100c', 't103d', 't105d'], 'modsites': ['t099b', 't099c', 't101k', 't101n'], 'gravship': ['t102a']}
 for kind, names in runs.items():
     for r in names:
         p = os.path.join(RES, r, 'c1', 'automation-log.txt')
