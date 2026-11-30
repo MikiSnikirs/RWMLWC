@@ -32,6 +32,7 @@ public enum MessageType : ushort
     Cursor = 21,
     PlayerState = 22,
     Alarm = 23,
+    TickAck = 24,
 }
 
 /// <summary>
@@ -421,6 +422,21 @@ public readonly record struct HashPart(string Name, ulong Value);
 /// Клиент → сервер: хеш состояния карты на тике. Сервер сравнивает хеши игроков по (MapId, Tick).
 /// Части передаются по имени, чтобы новые подсистемы хеша (зона A, <c>MapStateHasher</c>) не меняли протокол.
 /// </summary>
+/// <summary>
+/// Клиент → сервер (v9): «я дошёл до тика N». Чаще хешей (раз в 10 тиков): по нему сервер держит часы рядом с
+/// самым медленным игроком (<c>SessionOptions.MaxLeadMs</c>).
+/// </summary>
+public sealed class TickAckMessage : Message
+{
+    public override MessageType Type => MessageType.TickAck;
+
+    public int Tick;
+
+    public override void Write(PacketWriter w) => w.WriteInt32(Tick);
+
+    internal static TickAckMessage Read(ref PacketReader r) => new TickAckMessage { Tick = r.ReadInt32() };
+}
+
 public sealed class MapHashMessage : Message
 {
     public override MessageType Type => MessageType.MapHash;

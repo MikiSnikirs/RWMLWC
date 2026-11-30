@@ -66,6 +66,7 @@ public static class ProtocolCodec
             MessageType.Cursor => CursorMessage.Read(ref r),
             MessageType.PlayerState => PlayerStateMessage.Read(ref r),
             MessageType.Alarm => AlarmMessage.Read(ref r),
+            MessageType.TickAck => TickAckMessage.Read(ref r),
             _ => throw new ProtocolException($"Неизвестный тип сообщения: {(ushort)type}"),
         };
         r.EnsureEnd();

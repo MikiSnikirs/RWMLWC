@@ -57,6 +57,8 @@ public static class HostedSession
         "\r\n" +
         "# На сколько тиков часы сессии могут опережать самого медленного игрока (0 — без ограничения).\r\n" +
         "max_lead_ticks = 180\r\n" +
+        "# То же в реальном времени, миллисекунд (0 — только max_lead_ticks): игроки видят одно и то же с разницей не больше этого.\r\n" +
+        "max_lead_ms = 500\r\n" +
         "\r\n" +
         "# Пароль сессии. Пусто — без пароля (друзья через Steam и по коду вводят его в окне подключения).\r\n" +
         "password =\r\n" +
@@ -134,6 +136,7 @@ public static class HostedSession
             Password = settings.GetString("password"),
             AlarmSeconds = settings.GetInt("alarm_seconds", 45, 5, 600),
             MaxLeadTicks = settings.GetInt("max_lead_ticks", 180, 0, 100000),
+            MaxLeadMs = settings.GetInt("max_lead_ms", 500, 0, 60000),
         };
         _host = new SessionHost(new Session(options, Write));
         _cts = new CancellationTokenSource();

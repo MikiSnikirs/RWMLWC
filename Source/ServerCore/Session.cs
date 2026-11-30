@@ -51,6 +51,17 @@ public sealed class SessionOptions
     public int MaxLeadTicks;
 
     /// <summary>
+    /// То же ограничение в реальном времени (v9): часы сервера не дальше от самого медленного, чем он проходит за
+    /// столько миллисекунд при своей скорости (её сервер меряет сам). Со сборкой в сотни модов игра идёт ~20 тиков в
+    /// секунду, и 180 тиков — это несколько секунд разницы между игроками (письма и сообщения приходят в разное
+    /// время). 0 — только MaxLeadTicks. Не меньше MinLeadTicks.
+    /// </summary>
+    public int MaxLeadMs;
+
+    /// <summary>Нижняя граница отрыва при MaxLeadMs, тиков: меньше — быстрый игрок стоит на каждой мелкой задержке.</summary>
+    public int MinLeadTicks = 15;
+
+    /// <summary>
     /// Белый список имён (T-067, без учёта регистра); null или пусто — пускать всех. Имя игрок задаёт сам, поэтому
     /// это защита от случайных людей, а не от того, кто знает имя из списка.
     /// </summary>
@@ -342,6 +353,33 @@ public sealed class Session
 
     // Часы сессии (сумма elapsed из Advance) — для пинга и ограничения чата.
     private double _clockMs;
+
+    // Скорость часов (тиков в секунду реального времени) за последние ~2 с — для MaxLeadMs.
+    private readonly Queue<(double ms, int tick)> _rateSamples = new();
+
+    /// <summary>Сколько тиков часы прошли за последние ~2 с реального времени, в пересчёте на секунду.</summary>
+    private double ClockRate()
+    {
+        _rateSamples.Enqueue((_clockMs, TickUpTo));
+        while (_rateSamples.Count > 2 && _clockMs - _rateSamples.Peek().ms > 2000) _rateSamples.Dequeue();
+        (double ms, int tick) first = _rateSamples.Peek();
+        double span = _clockMs - first.ms;
+        return span < 250 ? -1 : (TickUpTo - first.tick) * 1000.0 / span;
+    }
+
+    /// <summary>Допустимый отрыв часов от самого медленного игрока сейчас, тиков.</summary>
+    internal int EffectiveLead(double rate)
+    {
+        int lead = _options.MaxLeadTicks;
+        if (_options.MaxLeadMs > 0)
+        {
+            // Пока скорость не измерена (начало, пауза) — номинальная скорость игры.
+            double tps = rate >= 0 ? rate : TicksPerSecondAtSpeed1 * SpeedMultiplier[Math.Max(Speed, (byte)1)];
+            int byTime = Math.Max(_options.MinLeadTicks, (int)Math.Ceiling(tps * _options.MaxLeadMs / 1000.0));
+            lead = lead > 0 ? Math.Min(lead, byTime) : byTime;
+        }
+        return lead;
+    }
     private double _lastPingMs;
     private double _lastPlayersRefreshMs;
     private string _lastPings = "";
@@ -407,15 +445,16 @@ public sealed class Session
             int whole = (int)Math.Floor(_tickAccumulator);
             _tickAccumulator -= whole;
             int target = TickUpTo + whole;
-            // Не уходить вперёд от самого медленного игрока с миром больше чем на MaxLeadTicks (T-066).
-            if (_options.MaxLeadTicks > 0)
+            // Не уходить вперёд от самого медленного игрока с миром больше чем на MaxLeadTicks (T-066) / MaxLeadMs.
+            int maxLead = EffectiveLead(ClockRate());
+            if (maxLead > 0)
             {
                 int slowest = int.MaxValue;
                 foreach (Player p in _players)
                     if (p.Online && p.HasWorld && p.LastTick < slowest) slowest = p.LastTick;
-                if (slowest != int.MaxValue && target > slowest + _options.MaxLeadTicks)
+                if (slowest != int.MaxValue && target > slowest + maxLead)
                 {
-                    target = Math.Max(TickUpTo, slowest + _options.MaxLeadTicks);
+                    target = Math.Max(TickUpTo, slowest + maxLead);
                     _tickAccumulator = 0; // не копим «долг»: после отставания часы не рвутся вперёд
                 }
             }
@@ -586,6 +625,10 @@ public sealed class Session
 
             case MapHashMessage h:
                 CompareHash(player, h);
+                break;
+
+            case TickAckMessage ack:
+                if (ack.Tick > player.LastTick && ack.Tick <= TickUpTo) player.LastTick = ack.Tick;
                 break;
 
             case ChatMessage chat:

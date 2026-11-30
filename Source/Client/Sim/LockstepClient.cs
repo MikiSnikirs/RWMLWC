@@ -61,6 +61,9 @@ public static class LockstepClient
     /// <summary>Раз в столько тиков отправляем серверу хеши карт.</summary>
     public const int HashInterval = 60;
 
+    /// <summary>Как часто сообщать серверу свой тик (v9, TickAck) — чаще хешей: сервер держит часы рядом с медленным.</summary>
+    public const int TickAckInterval = 10;
+
     private static State state = State.Off;
     private static Task<IConnection>? connecting;
     private static IConnection? connection;
@@ -1019,6 +1022,10 @@ public static class LockstepClient
             if (tickManager.TicksGame % HashInterval == 0)
             {
                 SendHashes(tickManager.TicksGame);
+            }
+            else if (tickManager.TicksGame % TickAckInterval == 0)
+            {
+                connection?.Send(new TickAckMessage { Tick = tickManager.TicksGame });
             }
             // Порядок у всех клиентов один: тик T, хеш тика T, команды тика T.
             ExecuteDueCommands(tickManager);
