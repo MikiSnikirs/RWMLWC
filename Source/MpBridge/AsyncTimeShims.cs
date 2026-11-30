@@ -27,6 +27,9 @@ namespace Multiplayer.Client
 
         public static int GetWorldTicksAbs() => Find.TickManager?.TicksAbs ?? 0;
 
+        /// <summary>Своя пауза карты в Multiplayer. В RWMLWC время одно на все карты: пауза карты = пауза игры.</summary>
+        public bool Paused => Find.TickManager?.Paused ?? false;
+
         public void PreContext() { }
 
         public void PostContext() { }
@@ -90,6 +93,9 @@ namespace Multiplayer.Client
     public static class Multiplayer
     {
         public static MultiplayerGame game = new MultiplayerGame();
+
+        /// <summary>Настройки сессии Multiplayer (IdeoTickOpt читает `GameComp.asyncTime`).</summary>
+        public static Comp.MultiplayerGameComp GameComp => game.gameComp;
         public static bool dontSync;
 
         /// <summary>Просмотр записи игры (повтор) — в RWMLWC его нет.</summary>
@@ -168,6 +174,10 @@ namespace Multiplayer.Client
             int ticks = Find.TickManager.TicksGame;
             Multiplayer.game.asyncWorldTimeComp.worldTicks = ticks;
             Extensions.UpdateAll();
+            if (global::Multiplayer.API.MP.IsInMultiplayer)
+            {
+                Multiplayer.game.asyncWorldTimeComp.Tick();
+            }
         }
 
         private static void MapTickBegin(Map __instance)
@@ -189,6 +199,14 @@ namespace Multiplayer.Client.AsyncTime
     {
         public int worldTicks;
         public TimeSpeed timeSpeed = TimeSpeed.Normal;
+
+        /// <summary>
+        /// Тик мира в Multiplayer. Моды патчат его, чтобы в сессии делать то, что вне сессии делают в
+        /// TickManager.DoSingleTick (IdeoTickOpt: пересчёт идеологий). Без метода IdeoTickOpt падал при запуске
+        /// (Harmony: Null method). В RWMLWC мир тикает в DoSingleTick, поэтому Tick вызывается в его начале,
+        /// только в сессии, раз за тик у всех игроков.
+        /// </summary>
+        public void Tick() { }
     }
 }
 

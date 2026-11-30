@@ -26,4 +26,8 @@
     <li>Ludeon.RimWorld.Anomaly</li>
     <li>Ludeon.RimWorld.Odyssey</li>
   </loadAfter>
+  <!-- Multiplayer Compatibility берёт 0MultiplayerAPI.dll у модов выше себя; иначе его сборка не загружается целиком. -->
+  <loadBefore>
+    <li>rwmt.MultiplayerCompatibility</li>
+  </loadBefore>
 </ModMetaData>
