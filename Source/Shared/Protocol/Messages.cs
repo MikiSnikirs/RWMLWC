@@ -423,9 +423,25 @@ public sealed class SpeedRequestMessage : Message
     /// <summary>0 — пауза, 1..4 — как <c>TimeSpeed</c> игры.</summary>
     public byte Speed;
 
-    public override void Write(PacketWriter w) => w.WriteByte(Speed);
+    /// <summary>
+    /// Игрок сам выбрал скорость или паузу (кнопки, клавиши) — v12: она ставится всем (кто последним выбрал, тот
+    /// и задаёт). Ложь — служебная просьба: пауза на время окна (торговля), возврат после него, после загрузки мира;
+    /// такая пауза остаётся своей у игрока, а возврат берёт общую выбранную скорость.
+    /// </summary>
+    public bool Explicit;
 
-    internal static SpeedRequestMessage Read(ref PacketReader r) => new() { Speed = r.ReadByte() };
+    public override void Write(PacketWriter w)
+    {
+        w.WriteByte(Speed);
+        w.WriteBool(Explicit);
+    }
+
+    internal static SpeedRequestMessage Read(ref PacketReader r)
+    {
+        var m = new SpeedRequestMessage { Speed = r.ReadByte() };
+        if (r.Remaining > 0) m.Explicit = r.ReadBool();
+        return m;
+    }
 }
 
 /// <summary>

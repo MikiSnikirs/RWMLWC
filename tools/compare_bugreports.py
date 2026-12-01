@@ -49,6 +49,34 @@ def main():
                 print("  A:", l[:200])
             for l in only_b[:5]:
                 print("  B:", l[:200])
+    # pawns-mapN.txt: по каждой пешке — какие поля различаются (задание, ранения, здоровье, еда, сон, настроение, мысли).
+    for n in sorted(n for n in set(za.namelist()) & set(zb.namelist()) if n.startswith("pawns-map")):
+        def rows(z):
+            out = {}
+            for l in z.read(n).decode("utf-8").splitlines():
+                cells = l.split(";")
+                if len(cells) > 3:
+                    out[cells[0]] = (cells[1], parts(l), cells[2])
+            return out
+        ra, rb = rows(za), rows(zb)
+        shown = 0
+        for pid in sorted(set(ra) | set(rb), key=lambda x: int(x) if x.isdigit() else 0):
+            a, b = ra.get(pid), rb.get(pid)
+            if a is None or b is None:
+                print(f"--- {n}: пешка {pid} только в {'B' if a is None else 'A'}")
+                continue
+            fields = [k for k in sorted(set(a[1]) | set(b[1])) if a[1].get(k) != b[1].get(k)]
+            if a[2] != b[2]:
+                fields.insert(0, "позиция")
+            if fields:
+                shown += 1
+                print(f"--- {n}: пешка {pid} {a[0]}: различаются {', '.join(fields)}")
+                for k in fields[:4]:
+                    if k != "позиция":
+                        print(f"    {k}: A={a[1].get(k, '')[:160]}")
+                        print(f"    {k}: B={b[1].get(k, '')[:160]}")
+        if shown == 0:
+            print(f"--- {n}: пешки совпадают")
 
 
 if __name__ == "__main__":

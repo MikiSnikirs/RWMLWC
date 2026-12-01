@@ -78,7 +78,8 @@ public static class BugReport
             AddFileTail(zip, "automation-log.txt", Path.Combine(modDir, "automation-log.txt"));
             if (Directory.Exists(modDir))
             {
-                foreach (string hash in Directory.GetFiles(modDir, "hash-*.txt").OrderByDescending(File.GetLastWriteTimeUtc).Take(1))
+                // Только файл хешей текущего прогона (за последние 2 ч): в обычной игре его нет, а старый только путает.
+                foreach (string hash in Directory.GetFiles(modDir, "hash-*.txt").Where(f => File.GetLastWriteTimeUtc(f) > DateTime.UtcNow.AddHours(-2)).OrderByDescending(File.GetLastWriteTimeUtc).Take(1))
                 {
                     AddFileTail(zip, Path.GetFileName(hash), hash);
                 }
@@ -99,6 +100,9 @@ public static class BugReport
                         StringBuilder dump = new StringBuilder();
                         MapStateHasher.DumpThings(map, dump);
                         AddText(zip, $"things-map{map.uniqueID}.txt", dump.ToString());
+                        StringBuilder pawns = new StringBuilder();
+                        MapStateHasher.DumpPawns(map, pawns);
+                        AddText(zip, $"pawns-map{map.uniqueID}.txt", pawns.ToString());
                     }
                     catch (Exception ex)
                     {

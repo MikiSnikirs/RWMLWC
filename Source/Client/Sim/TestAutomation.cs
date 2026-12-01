@@ -5073,6 +5073,13 @@ public static class TestAutomation
         {
             hunt.DesignateThing(prey);
         }
+        // Метка huntall=1: охота на всех подходящих животных карты (расхождение при охоте, 01.12).
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("huntall=1"))
+        {
+            List<Pawn> all = map.mapPawns.AllPawnsSpawned.Where(p => hunt.CanDesignateThing(p).Accepted).OrderBy(p => p.thingIDNumber).ToList();
+            foreach (Pawn p in all) hunt.DesignateThing(p);
+            Note($"designate: huntall — {all.Count} animals: {string.Join(", ", all.Take(20).Select(p => p.def.defName + "#" + p.thingIDNumber))}");
+        }
 
         Note($"designate: tick={Find.TickManager.TicksGame}, cut={cutCells.Count} cells, wall={wallCells.Count}+1, zone={zoneCells.Count}, hunt={(prey != null ? prey.LabelShort : "none")}; captured={DesignatorCommands.Captured}, sent={LockstepClient.CommandsSent}");
     }

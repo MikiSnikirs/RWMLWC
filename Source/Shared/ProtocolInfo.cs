@@ -21,7 +21,8 @@ public static class ProtocolInfo
     /// 11 — настройки модов при входе: &lt;c&gt;Hello.ModConfigs&lt;/c&gt;, &lt;c&gt;Hello.AcceptConfigDiff&lt;/c&gt;, &lt;c&gt;Reject.ModConfigs&lt;/c&gt;, отказ &lt;c&gt;ModConfigMismatch&lt;/c&gt;;
     /// &lt;c&gt;Notice SnapshotTakeOver&lt;/c&gt;; отметка точки на карте &lt;c&gt;MapPing&lt;/c&gt;.
     /// </summary>
-    public const int ProtocolVersion = 11;
+    /// 12 — &lt;c&gt;SpeedRequest.Explicit&lt;/c&gt;: скорость, выбранную игроком, сервер ставит всем (раньше — наименьшая из выбранных).
+    public const int ProtocolVersion = 12;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

@@ -724,7 +724,7 @@ internal static class InfoPanel
                 "info_pinned = " + string.Join(",", Items.Where(i => Pinned.Contains(i.Id)).Select(i => i.Id)),
                 "info_open = " + (_open ? "1" : "0"),
                 "ui_opacity = " + ModStyle.Opacity.ToString("0.00", CultureInfo.InvariantCulture),
-                "ui_opacity_v = 2",
+                "ui_opacity_v = 3",
                 "ui_blur = " + (ModStyle.Blur ? "1" : "0"),
             };
             if (_blockLeft.HasValue)

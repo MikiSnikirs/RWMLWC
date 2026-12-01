@@ -189,6 +189,8 @@ public sealed class Session
 
         /// <summary>Скорость, выбранная игроком. Новый игрок держит паузу, пока не пришлёт <c>SpeedRequest</c>.</summary>
         public byte RequestedSpeed { get; internal set; }
+        /// <summary>Пауза от окна у этого игрока (служебная просьба 0): выбор скорости другими её не снимает.</summary>
+        internal bool WindowPause { get; set; }
 
         /// <summary>Мир и тик локальной копии сейва, о которых игрок сообщил в <c>Hello</c>.</summary>
         public ulong SaveWorldId { get; internal set; }
@@ -610,6 +612,8 @@ public sealed class Session
     }
 
     private string? _gameVersion;
+    // Скорость, которую последней выбрал игрок (v12); null — ещё никто не выбирал.
+    private byte? _chosenSpeed;
     private ulong? _modListHash;
     // Список модов сессии (порядок загрузки); null — игрок с первым входом не прислал его (старый клиент).
     private List<string>? _modIds;
@@ -744,9 +748,31 @@ public sealed class Session
                 break;
 
             case SpeedRequestMessage s:
-                player.RequestedSpeed = Math.Min(s.Speed, (byte)4);
+            {
+                byte speed = Math.Min(s.Speed, (byte)4);
+                if (s.Explicit)
+                {
+                    // Игрок сам выбрал скорость (v12): она — всем. Раньше бралась наименьшая из выбранных, и
+                    // ни один игрок не мог ускорить игру, пока другой стоял на меньшей скорости.
+                    _chosenSpeed = speed;
+                    player.WindowPause = false;
+                    foreach (Player p in _players)
+                        if (!p.WindowPause) p.RequestedSpeed = speed;
+                    _log($"скорость {speed} — выбрал игрок {player.Id}");
+                }
+                else if (speed == 0)
+                {
+                    player.WindowPause = true; // окно у этого игрока (торговля и т. п.): пауза, пока он его не закроет
+                    player.RequestedSpeed = 0;
+                }
+                else
+                {
+                    player.WindowPause = false;
+                    player.RequestedSpeed = _chosenSpeed ?? speed; // возврат — к общей выбранной скорости
+                }
                 UpdateSpeed();
                 break;
+            }
 
             case MapHashMessage h:
                 CompareHash(player, h);
