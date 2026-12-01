@@ -41,6 +41,7 @@ public static class SteamJoin
     /// <summary>Начать вход в сессию хоста. Вызывать из главного потока, в загруженной игре.</summary>
     public static void Start(ulong hostSteamId)
     {
+        JoinMemory.RememberSteam(hostSteamId);
         string name = SteamNet.Available ? SteamFriends.GetPersonaName() : "player";
         LockstepClient.Connect(ConnectAsync(hostSteamId), "steam friend", name); // без SteamID: описание попадает в журналы
     }

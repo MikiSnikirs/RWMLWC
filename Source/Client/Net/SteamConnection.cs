@@ -50,8 +50,16 @@ public sealed class SteamConnection : ConnectionBase
     /// <summary>Отдать Steam очередь отправки, пока он принимает. Вызывается только потоком <see cref="SteamNet"/>.</summary>
     internal int Flush()
     {
+        lock (_io) return FlushCore(closing: false);
+    }
+
+    // Поток SteamNet и главный поток (закрытие, обратный вызов состояния) не должны отправлять и принимать одновременно.
+    private readonly object _io = new();
+
+    private int FlushCore(bool closing)
+    {
         int sent = 0;
-        while (IsOpen && _outbox.TryPeek(out byte[]? body))
+        while ((IsOpen || closing) && _outbox.TryPeek(out byte[]? body))
         {
             GCHandle pin = GCHandle.Alloc(body, GCHandleType.Pinned);
             EResult r;
@@ -68,7 +76,7 @@ public sealed class SteamConnection : ConnectionBase
             if (r == EResult.k_EResultLimitExceeded) break; // буфер полон — повтор на следующем проходе
             if (r != EResult.k_EResultOK)
             {
-                Close("Steam: отправка не удалась: " + r);
+                if (!closing) Close("Steam: отправка не удалась: " + r);
                 break;
             }
             _outbox.TryDequeue(out _);
@@ -79,6 +87,11 @@ public sealed class SteamConnection : ConnectionBase
 
     /// <summary>Забрать пришедшие сообщения. Возвращает число прочитанных.</summary>
     internal int Poll(nint[] scratch)
+    {
+        lock (_io) return PollCore(scratch);
+    }
+
+    private int PollCore(nint[] scratch)
     {
         if (!IsOpen) return 0;
         int n = SteamNetworkingSockets.ReceiveMessagesOnConnection(Handle, scratch, scratch.Length);
@@ -118,6 +131,9 @@ public sealed class SteamConnection : ConnectionBase
                 _connected.TrySetResult();
                 break;
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
+                // Сначала забрать то, что успело прийти: перед закрытием сервер шлёт Reject с причиной отказа.
+                var scratch = new nint[32];
+                while (Poll(scratch) > 0) { }
                 Close("удалённая сторона закрыла: " + endDebug);
                 break;
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
@@ -129,6 +145,8 @@ public sealed class SteamConnection : ConnectionBase
     protected override void OnClose(string reason)
     {
         _connected.TrySetException(new ConnectionClosedException(reason));
+        // Отдать Steam то, что лежит в очереди (например, Reject перед закрытием): с linger Steam доставит это до разрыва.
+        lock (_io) FlushCore(closing: true);
         SteamNet.Forget(this);
         SteamNetworkingSockets.CloseConnection(Handle, 0, reason.Length > 120 ? reason[..120] : reason, true);
     }

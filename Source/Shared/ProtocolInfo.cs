@@ -17,8 +17,9 @@ public static class ProtocolInfo
     /// 6 — пароль в <c>Hello</c> (T-068), простой игрока (<c>PlayerState</c>, <c>PlayerInfo.Idle</c>) и тревога (<c>Alarm</c>) (T-040).
     /// 7 — служебная команда 102 «игрок в сети / не в сети» (T-032), «управляющий» — права до возвращения владельца (T-042).
     /// 9 — <c>TickAck</c>: клиент сообщает свой тик раз в 10 тиков; сервер ограничивает отрыв часов в реальном времени (max_lead_ms).
+    /// 10 — список модов: &lt;c&gt;Hello.ModIds&lt;/c&gt; и &lt;c&gt;Reject.ModIds&lt;/c&gt; (сервер запоминает список сессии и отдаёт его при несовпадении).
     /// </summary>
-    public const int ProtocolVersion = 9;
+    public const int ProtocolVersion = 10;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

@@ -66,9 +66,12 @@ public sealed class QuicMessageConnection : ConnectionBase
         return c;
     }
 
+    // Отправка управляющего потока: при закрытии её дожидаются, чтобы последнее сообщение (Reject) дошло.
+    private Task _controlSend = Task.CompletedTask;
+
     private void Start()
     {
-        _ = Pump(() => SendLoop(_control, _controlOut.Reader));
+        _controlSend = Pump(() => SendLoop(_control, _controlOut.Reader));
         _ = Pump(() => SendLoop(_bulk, _bulkOut.Reader));
         _ = Pump(() => ReceiveLoop(_control));
         _ = Pump(() => ReceiveLoop(_bulk));
@@ -150,12 +153,27 @@ public sealed class QuicMessageConnection : ConnectionBase
     {
         _controlOut.Writer.TryComplete();
         _bulkOut.Writer.TryComplete();
-        _cts.Cancel();
         _ = DisposeTransportAsync();
     }
 
     private async Task DisposeTransportAsync()
     {
+        // Сначала дописать управляющий поток (до 2 с): сервер закрывает соединение сразу после Reject, и без
+        // этого отказ терялся — клиент видел только обрыв. Закрытие соединения QUIC отбрасывает неотправленное.
+        try
+        {
+            await Task.WhenAny(_controlSend, Task.Delay(2000)).ConfigureAwait(false);
+            if (_controlSend.IsCompletedSuccessfully)
+            {
+                _control.CompleteWrites();
+                await Task.WhenAny(_control.WritesClosed, Task.Delay(2000)).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Поток уже разорван — дописывать нечего.
+        }
+        _cts.Cancel();
         try
         {
             await _connection.CloseAsync(0).ConfigureAwait(false);

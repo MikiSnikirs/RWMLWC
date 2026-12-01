@@ -1,0 +1,113 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Verse;
+
+namespace RWMLWC.Client.Net;
+
+/// <summary>
+/// Последнее подключение игрока: код сервера и имя (чтобы не вводить заново) или хост-друг в Steam, и просьба
+/// «после перезапуска подключиться снова» — её ставит окно списка модов сервера перед перезапуском игры.
+/// Файл — <c>join.txt</c> в папке данных мода, строки «ключ=значение». Пароль не хранится.
+/// </summary>
+public static class JoinMemory
+{
+    private static string FilePath => Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "join.txt");
+
+    private static Dictionary<string, string>? _values;
+
+    /// <summary>Код последнего сервера; пусто — не подключались.</summary>
+    public static string ServerCode => Get("code");
+    /// <summary>Имя, с которым подключались к серверу; пусто — не подключались.</summary>
+    public static string ServerName => Get("name");
+
+    /// <summary>Подключение к серверу по коду (кнопка «Подключиться» или вход после создания мира).</summary>
+    public static void RememberServer(string code, string name)
+    {
+        Set("code", code.Trim());
+        Set("name", name.Trim());
+        Set("last", "server");
+        Save();
+    }
+
+    /// <summary>Подключение к другу через Steam.</summary>
+    public static void RememberSteam(ulong hostSteamId)
+    {
+        Set("steam", hostSteamId.ToString());
+        Set("last", "steam");
+        Save();
+    }
+
+    /// <summary>После перезапуска игры подключиться туда же, куда подключались последний раз.</summary>
+    public static void RequestRejoinAfterRestart()
+    {
+        Set("rejoin", "1");
+        Save();
+    }
+
+    /// <summary>Раз в кадр в главном меню: была просьба переподключиться — открыть окно подключения и начать.</summary>
+    internal static void EntryFrame()
+    {
+        if (Get("rejoin") != "1" || LongEventHandler.AnyEventNowOrWaiting) return;
+        Set("rejoin", "");
+        Save();
+        if (Sim.LockstepClient.CurrentState != Sim.LockstepClient.State.Off) return;
+        if (Get("last") == "steam" && ulong.TryParse(Get("steam"), out ulong host) && host != 0)
+        {
+            Log.Message("[RWMLWC] перезапуск со списком модов сессии: подключаюсь к другу снова");
+            Find.WindowStack.Add(new Dialog_SteamJoin(host, autoStart: true));
+        }
+        else if (Get("last") == "server" && ServerCode.Length > 0)
+        {
+            Log.Message("[RWMLWC] перезапуск со списком модов сессии: подключаюсь к серверу снова");
+            Find.WindowStack.Add(new Dialog_ServerJoin(autoStart: true));
+        }
+    }
+
+    private static string Get(string key)
+    {
+        Load();
+        return _values!.TryGetValue(key, out string? v) ? v : "";
+    }
+
+    private static void Set(string key, string value)
+    {
+        Load();
+        _values![key] = value;
+    }
+
+    private static void Load()
+    {
+        if (_values != null) return;
+        _values = new Dictionary<string, string>();
+        try
+        {
+            if (!File.Exists(FilePath)) return;
+            foreach (string line in File.ReadAllLines(FilePath))
+            {
+                int eq = line.IndexOf('=');
+                if (eq > 0) _values[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Warning("[RWMLWC] join.txt не прочитан: " + e.Message);
+        }
+    }
+
+    private static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            var lines = new List<string>();
+            foreach (var (k, v) in _values!)
+                if (v.Length > 0) lines.Add(k + "=" + v);
+            File.WriteAllLines(FilePath, lines);
+        }
+        catch (Exception e)
+        {
+            Log.Warning("[RWMLWC] join.txt не записан: " + e.Message);
+        }
+    }
+}

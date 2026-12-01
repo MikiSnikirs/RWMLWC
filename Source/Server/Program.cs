@@ -375,7 +375,8 @@ internal static class Program
 
     private const string Help =
         "Команды: status — состояние; players — игроки; say <текст> — сообщение в чат; " +
-        "kick <номер> — отключить игрока; save — сохранить мир сейчас; saves — копии мира; stop — остановить сервер; help — эта справка.";
+        "kick <номер> — отключить игрока; save — сохранить мир сейчас; saves — копии мира; " +
+        "mods — список модов сессии; mods reset — забыть его (задаст следующий вошедший); stop — остановить сервер; help — эта справка.";
 
     /// <summary>Команды администратора из консоли. Действия над сессией выполняются в её потоке.</summary>
     private static void ConsoleLoop(SessionHost host, SaveStore store, CancellationTokenSource stop)
@@ -430,6 +431,21 @@ internal static class Program
                     {
                         int? sender = s.SaveNow();
                         Console.WriteLine(sender == null ? "сохранить нельзя: в сети нет игрока с миром" : $"мир запрошен у игрока {sender}; копия появится через несколько секунд (saves)");
+                    });
+                    break;
+                case "mods":
+                    host.Post(s =>
+                    {
+                        if (arg.Equals("reset", StringComparison.OrdinalIgnoreCase))
+                        {
+                            s.ResetModList();
+                            Console.WriteLine("список модов сессии сброшен: его задаст следующий вошедший");
+                            return;
+                        }
+                        if (s.ModList is not { } list) { Console.WriteLine("список модов сессии ещё не задан: его задаст первый вошедший"); return; }
+                        if (list.Ids == null) { Console.WriteLine($"список модов задан старым клиентом: известен только хеш {list.Hash:X16}"); return; }
+                        Console.WriteLine($"модов в сессии: {list.Ids.Count} (в порядке загрузки)");
+                        for (int i = 0; i < list.Ids.Count; i++) Console.WriteLine($"  {i + 1}. {list.Ids[i]}");
                     });
                     break;
                 case "saves":

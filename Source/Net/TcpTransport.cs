@@ -221,6 +221,7 @@ public sealed class TcpMessageConnection : ConnectionBase
         while (true)
         {
             await _outSignal.WaitAsync(ct).ConfigureAwait(false);
+            Volatile.Write(ref _writing, 1);
             bool wrote = false;
             while (_controlOut.TryDequeue(out byte[]? frame))
             {
@@ -233,8 +234,11 @@ public sealed class TcpMessageConnection : ConnectionBase
                 wrote = true;
             }
             if (wrote) await _ssl.FlushAsync(ct).ConfigureAwait(false);
+            Volatile.Write(ref _writing, 0);
         }
     }
+
+    private int _writing;
 
     private async Task ReceiveLoop()
     {
@@ -290,6 +294,16 @@ public sealed class TcpMessageConnection : ConnectionBase
 
     protected override void OnClose(string reason)
     {
+        _ = CloseAfterDrainAsync();
+    }
+
+    // Сначала отдать очередь управляющих сообщений (до 2 с): сервер закрывает соединение сразу после Reject,
+    // и без этого отказ терялся.
+    private async Task CloseAfterDrainAsync()
+    {
+        var sw = Stopwatch.StartNew();
+        while ((!_controlOut.IsEmpty || Volatile.Read(ref _writing) != 0) && sw.ElapsedMilliseconds < 2000)
+            await Task.Delay(10).ConfigureAwait(false);
         _cts.Cancel();
         try { _ssl.Dispose(); } catch { }
         try { _client.Dispose(); } catch { }

@@ -104,7 +104,10 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
         doCloseX = true;
         closeOnClickedOutside = false;
         absorbInputAroundWindow = true;
-        _name = SteamNet.Available ? Steamworks.SteamFriends.GetPersonaName() : "Игрок";
+        // Код и имя прошлого подключения — чтобы не вводить их каждый раз.
+        _code = JoinMemory.ServerCode;
+        _name = JoinMemory.ServerName.Length > 0 ? JoinMemory.ServerName
+            : SteamNet.Available ? Steamworks.SteamFriends.GetPersonaName() : "Игрок";
         try
         {
             string clip = GUIUtility.systemCopyBuffer;
@@ -113,6 +116,29 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
         catch (Exception)
         {
         }
+    }
+
+    /// <summary>Окно с запомненным кодом; <paramref name="autoStart"/> — сразу подключиться (после перезапуска со списком модов сервера).</summary>
+    public Dialog_ServerJoin(bool autoStart) : this()
+    {
+        _code = JoinMemory.ServerCode; // не код из буфера обмена: переподключаемся туда же
+        if (autoStart) TryStart();
+    }
+
+    private void TryStart()
+    {
+        if (!ConnectionCode.TryParse(_code, out string host, out int port, out string thumb) || _name.Trim().Length == 0
+            || LockstepClient.CurrentState != LockstepClient.State.Off) return;
+        _started = true;
+        string code = _code.Trim(), name = _name.Trim(), password = _password;
+        JoinMemory.RememberServer(code, name);
+        void Go()
+        {
+            LockstepClient.ConnectPassword = password;
+            DirectConnect.Start(host, port, thumb, name);
+        }
+        Reconnect.Remember($"серверу {host}:{port}", Go);
+        Go();
     }
 
     public override void DoWindowContents(Rect inRect)
@@ -136,17 +162,7 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
             if (!valid && _code.Length > 0) list.Label("Это не похоже на код подключения.");
             bool ready = valid && _name.Trim().Length > 0;
             if (Widgets.ButtonText(list.GetRect(32f), "Подключиться", active: ready) && ready && st == LockstepClient.State.Off)
-            {
-                _started = true;
-                string name = _name.Trim(), password = _password;
-                void Go()
-                {
-                    LockstepClient.ConnectPassword = password;
-                    DirectConnect.Start(host, port, thumb, name);
-                }
-                Reconnect.Remember($"серверу {host}:{port}", Go);
-                Go();
-            }
+                TryStart();
         }
         else
         {
@@ -195,6 +211,7 @@ internal static class NetworkGameMenu
 
     internal static void JoinServerAfterLoad(string code, string name, string password, string host, int port, string thumb)
     {
+        JoinMemory.RememberServer(code, name);
         joinAfterLoad = () =>
         {
             void Go()

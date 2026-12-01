@@ -5538,6 +5538,12 @@ public static class TestAutomation
         {
             automationActive = true;
         }
+        if (LockstepClient.CurrentState != LockstepClient.State.Off)
+        {
+            // Уже подключаемся сами: перезапуск со списком модов сессии (JoinMemory).
+            Note("entry: already connecting (rejoin after restart), not connecting again");
+            return;
+        }
         if (cfg.steamAuto)
         {
             Note("entry: joining a Steam friend who hosts an RWMLWC session");
@@ -5548,6 +5554,8 @@ public static class TestAutomation
         {
             newWorldCfg = cfg;
         }
+        // Как кнопка окна подключения: код и имя запоминаются (после перезапуска со списком модов — вход сам).
+        RWMLWC.Client.Net.JoinMemory.RememberServer(RWMLWC.Net.ConnectionCode.Format(cfg.serverHost!, cfg.serverPort, cfg.thumbprint), cfg.playerName);
         LockstepClient.Connect(cfg.serverHost!, cfg.serverPort, cfg.thumbprint, cfg.playerName);
     }
 

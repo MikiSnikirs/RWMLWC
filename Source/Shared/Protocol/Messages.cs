@@ -156,6 +156,11 @@ public sealed class HelloMessage : Message
     public int SaveTick;
     /// <summary>Пароль сервера (v6); пусто — без пароля.</summary>
     public string Password = "";
+    /// <summary>
+    /// Включённые моды в порядке загрузки (packageId в нижнем регистре). Необязательное поле в конце: сервер
+    /// запоминает список сессии и при несовпадении отдаёт его в отказе, чтобы клиент мог поставить такой же.
+    /// </summary>
+    public List<string> ModIds = new();
 
     public override void Write(PacketWriter w)
     {
@@ -167,6 +172,7 @@ public sealed class HelloMessage : Message
         w.WriteUInt64(SaveWorldId);
         w.WriteInt32(SaveTick);
         w.WriteString(Password);
+        ModListCodec.Write(w, ModIds);
     }
 
     internal static HelloMessage Read(ref PacketReader r)
@@ -184,6 +190,7 @@ public sealed class HelloMessage : Message
         // Пароль — с v6. У старого клиента его нет: читаем, только если байты остались, чтобы сервер
         // ответил понятным отказом «другая версия протокола», а не разрывом из-за нехватки данных.
         if (r.Remaining > 0) msg.Password = r.ReadString();
+        if (r.Remaining > 0) msg.ModIds = ModListCodec.Read(ref r);
         return msg;
     }
 }
@@ -231,18 +238,50 @@ public sealed class RejectMessage : Message
     public RejectReason Reason;
     /// <summary>Текст для игрока.</summary>
     public string Detail = "";
+    /// <summary>
+    /// При <see cref="RejectReason.ModListMismatch"/> — список модов сессии в порядке загрузки (packageId в нижнем
+    /// регистре); клиент предлагает поставить его и перезапустить игру. Необязательное поле в конце.
+    /// </summary>
+    public List<string> ModIds = new();
 
     public override void Write(PacketWriter w)
     {
         w.WriteByte((byte)Reason);
         w.WriteString(Detail);
+        ModListCodec.Write(w, ModIds);
     }
 
-    internal static RejectMessage Read(ref PacketReader r) => new()
+    internal static RejectMessage Read(ref PacketReader r)
     {
-        Reason = (RejectReason)r.ReadByte(),
-        Detail = r.ReadString(),
-    };
+        var msg = new RejectMessage
+        {
+            Reason = (RejectReason)r.ReadByte(),
+            Detail = r.ReadString(),
+        };
+        if (r.Remaining > 0) msg.ModIds = ModListCodec.Read(ref r);
+        return msg;
+    }
+}
+
+/// <summary>Список модов в сообщениях: число и строки. Пустой список не пишется вовсе (старые версии его не ждут).</summary>
+internal static class ModListCodec
+{
+    public const int MaxMods = 4096;
+
+    public static void Write(PacketWriter w, List<string> ids)
+    {
+        if (ids.Count == 0) return;
+        w.WriteInt32(ids.Count);
+        foreach (string id in ids) w.WriteString(id);
+    }
+
+    public static List<string> Read(ref PacketReader r)
+    {
+        int n = r.ReadCount(MaxMods, 4); // строка — минимум 4 байта длины
+        var list = new List<string>(n);
+        for (int i = 0; i < n; i++) list.Add(r.ReadString());
+        return list;
+    }
 }
 
 /// <summary>
