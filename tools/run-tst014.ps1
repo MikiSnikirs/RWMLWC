@@ -33,7 +33,8 @@ param(
     [string]$RejoinScenario = 'none', # -Scenario rejoin: scenario of the first part (both clients; c1 issues its steps)
     [string[]]$ExtraArm = @(),  # extra key=value lines for every client's arm file, e.g. caravantest=1   # game language folder for c2 only, e.g. English (players with different languages)
     [switch]$NoBuild,
-    [string]$DropModC2 = '',    # c2 starts without this mod (packageId), e.g. ludeon.rimworld.odyssey: session mod list test
+    [string]$DropModC2 = '',
+    [string]$TamperConfigC2 = '', # c2 gets a changed copy of this Config file (e.g. Mod_1938420742_VEEMod.xml): mod settings check at join    # c2 starts without this mod (packageId), e.g. ludeon.rimworld.odyssey: session mod list test
     [string]$ModsConfig = '',   # TST-054: ModsConfig.xml of a mod pack (tools/mods_order.py) instead of vanilla + RWMLWC
     [switch]$KeepWork           # keep %LOCALAPPDATA%\RWMLWC-test\<Name> after the run (removed by default)
 )
@@ -159,6 +160,11 @@ for ($c = 1; $c -le $Clients; $c++) {
         foreach ($n in @($active.SelectNodes('li') | Where-Object { $_.InnerText -eq $DropModC2 })) { [void]$active.RemoveChild($n) }
     }
     $xml.Save($mc)
+    }
+    if ($TamperConfigC2 -and $c -eq 2) {
+        $tf = Join-Path $dir "Config\$TamperConfigC2"
+        if (Test-Path -LiteralPath $tf) { Add-Content -LiteralPath $tf -Value '<!-- rwmlwc test: c2 settings differ -->' }
+        else { Write-Host "TamperConfigC2: $tf not found" -ForegroundColor Yellow }
     }
     # Two windows share the screen: the one without focus must keep running (Options: "Run in background").
     $pf = Join-Path $dir 'Config\Prefs.xml'

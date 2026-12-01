@@ -13,7 +13,7 @@ using Verse.Sound;
 namespace RWMLWC.Client.Maps;
 
 /// <summary>
-/// Отметка точки на карте: Alt + левая кнопка мыши. У всех игроков в сессии на этой точке несколько секунд
+/// Отметка точки на карте: кнопка из настроек мода (по умолчанию кнопка мыши 5) или Alt + левая кнопка мыши. У всех игроков в сессии на этой точке несколько секунд
 /// пульсирует кольцо в цвете отметившего с его именем, а у других — сообщение, по которому камера переходит
 /// к точке (в том числе с другой карты). Только интерфейс: на симуляцию не влияет, в общий порядок не входит.
 /// </summary>
@@ -62,21 +62,57 @@ public static class MapPings
         Map? map = Find.CurrentMap;
         if (map == null || WorldRendererUtility.WorldSelected) return false;
         e.Use();
+        PingAtMouse(map);
+        return true;
+    }
+
+    /// <summary>
+    /// Раз в кадр на карте: нажата кнопка отметки из настроек мода (по умолчанию кнопка мыши 5). Не срабатывает,
+    /// пока идёт ввод текста (чат, поле ввода) и пока открыто окно, перехватывающее ввод.
+    /// </summary>
+    internal static void Update()
+    {
+        KeyCode key = RwmlwcMod.Settings?.PingKey ?? KeyCode.None;
+        if (key == KeyCode.None || !LockstepClient.InSession || !UnityEngine.Input.GetKeyDown(key)) return;
+        if (GUIUtility.keyboardControl != 0 && key < KeyCode.Mouse0) return;
+        if (Find.WindowStack.WindowsForcePause || Find.WindowStack.Windows.Any(w => w.absorbInputAroundWindow)) return;
+        Map? map = Find.CurrentMap;
+        if (map == null || WorldRendererUtility.WorldSelected) return;
+        PingAtMouse(map);
+    }
+
+    private static void PingAtMouse(Map map)
+    {
         float now = Time.realtimeSinceStartup;
-        if (now - lastSent < 1f) return true; // не чаще раза в секунду (сервер тоже ограничивает)
-        Vector3 at = UI.MouseMapPosition();
-        if (!at.ToIntVec3().InBounds(map)) return true;
+        if (now - lastSent < 1f) return; // не чаще раза в секунду (сервер тоже ограничивает)
+        Vector3 at = TestAt ?? UI.MouseMapPosition();
+        if (!at.ToIntVec3().InBounds(map)) return;
         lastSent = now;
         LockstepClient.TrySend(new MapPingMessage { MapId = map.uniqueID, X = at.x, Z = at.z });
         Add(LockstepClient.PlayerId, map.uniqueID, at.x, at.z);
+        TestAutomation.Note($"ping: sent map {map.uniqueID} at ({at.x:0.0}, {at.z:0.0})");
         SoundDefOf.Tick_High.PlayOneShotOnCamera();
-        return true;
+    }
+
+    /// <summary>Тест: точка вместо мыши.</summary>
+    internal static Vector3? TestAt;
+
+    /// <summary>Тест (метка pingtest=1): отметить центр карты.</summary>
+    internal static void TestPing()
+    {
+        Map? map = Find.CurrentMap;
+        if (map == null) return;
+        TestAt = map.Center.ToVector3Shifted();
+        lastSent = -100f;
+        PingAtMouse(map);
+        TestAt = null;
     }
 
     /// <summary>Отметка другого игрока (от сервера).</summary>
     internal static void Receive(MapPingMessage ping)
     {
         Add(ping.PlayerId, ping.MapId, ping.X, ping.Z);
+        TestAutomation.Note($"ping: from player {ping.PlayerId} map {ping.MapId} at ({ping.X:0.0}, {ping.Z:0.0})");
         Map? map = Find.Maps?.FirstOrDefault(m => m.uniqueID == ping.MapId);
         if (map == null || Current.ProgramState != ProgramState.Playing) return;
         IntVec3 cell = new Vector3(ping.X, 0f, ping.Z).ToIntVec3();
@@ -139,6 +175,12 @@ internal static class Patch_Selector_HandleMapClicks_Ping
 {
     [HarmonyPriority(Priority.First)]
     private static bool Prefix() => !MapPings.TryPingFromClick();
+}
+
+[HarmonyPatch(typeof(MapInterface), nameof(MapInterface.MapInterfaceUpdate))]
+internal static class Patch_MapInterface_MapPingKey
+{
+    private static void Postfix() => MapPings.Update();
 }
 
 [HarmonyPatch(typeof(MapInterface), nameof(MapInterface.MapInterfaceOnGUI_BeforeMainTabs))]

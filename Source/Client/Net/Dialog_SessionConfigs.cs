@@ -16,6 +16,7 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
     private readonly List<(string name, byte[]? content)> _files;
     private readonly bool _again;
     private Vector2 _scroll;
+    private bool _autoChecked;
 
     public override Vector2 InitialSize => new Vector2(640f, 560f);
 
@@ -68,7 +69,10 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
         Widgets.EndScrollView();
 
         var apply = new Rect(inRect.x, inRect.yMax - 76f, inRect.width, 36f);
-        if (Widgets.ButtonText(apply, "Обновить настройки как у хоста и перезапустить"))
+        bool auto = !_autoChecked && RWMLWC.Client.World.CaravanSelfTest.ArmKey("configapply=1"); // тест: нажать сразу
+        _autoChecked = true;
+        if (auto) TestAutomation.Note("modconfig: applying the host settings (configapply=1)");
+        if (Widgets.ButtonText(apply, "Обновить настройки как у хоста и перезапустить") || auto)
         {
             ModConfigSync.WriteOwnerFiles(_files);
             JoinMemory.ConfigsApplied = Key(_files);
