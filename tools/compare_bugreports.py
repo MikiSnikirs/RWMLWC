@@ -50,7 +50,8 @@ def main():
             for l in only_b[:5]:
                 print("  B:", l[:200])
     # pawns-mapN.txt: по каждой пешке — какие поля различаются (задание, ранения, здоровье, еда, сон, настроение, мысли).
-    for n in sorted(n for n in set(za.namelist()) & set(zb.namelist()) if n.startswith("pawns-map")):
+    # pawns-at-<тик>-mapN.txt — на тике, где сервер увидел расхождение (одинаковый у обоих); pawns-mapN.txt — на тике отчёта.
+    for n in sorted(n for n in set(za.namelist()) & set(zb.namelist()) if n.startswith("pawns-")):
         def rows(z):
             out = {}
             for l in z.read(n).decode("utf-8").splitlines():

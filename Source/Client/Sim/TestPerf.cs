@@ -112,8 +112,16 @@ internal static class TestPerf
         }
     }
 
+    private static bool _langNoted;
+
     internal static void Frame()
     {
+        if (!_langNoted && RWMLWC.Client.World.CaravanSelfTest.ArmKey("langtest=1"))
+        {
+            _langNoted = true;
+            TestAutomation.Note($"lang: {LanguageDatabase.activeLanguage?.folderName}, worker={Find.ActiveLanguageWorker.GetType().Name}, " +
+                $"PeriodDays(5)='{"PeriodDays".Translate(5)}', PeriodDays(1)='{"PeriodDays".Translate(1)}'");
+        }
         if (!LockstepClient.InSession || Find.TickManager == null)
         {
             _sessionStart = -1f;

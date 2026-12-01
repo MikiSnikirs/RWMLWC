@@ -159,6 +159,38 @@ public static class MapStateHasher
     /// настроение — числа точно, R), плюс ранения и мысли настроения с их значениями. По двум отчётам одного
     /// расхождения видно, у какой пешки и в каком поле разница (раньше было видно только «различаются pawns»).
     /// </summary>
+    // Разбивка по пешкам на последних тиках проверки хешей (по карте): отчёт об ошибке кладёт её за тик из уведомления
+    // о расхождении — у обоих игроков за один и тот же тик (сам отчёт каждый пишет на своём, позже).
+    private static readonly Dictionary<int, List<(int tick, string dump)>> pawnHistory = new Dictionary<int, List<(int, string)>>();
+    private const int PawnHistoryDepth = 12;
+
+    /// <summary>Запомнить разбивку пешек карты на тике проверки хешей (раз в 60 тиков).</summary>
+    public static void RecordPawns(Map map, int tick)
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            DumpPawns(map, sb);
+            if (!pawnHistory.TryGetValue(map.uniqueID, out List<(int, string)>? list))
+                pawnHistory[map.uniqueID] = list = new List<(int, string)>();
+            list.Add((tick, sb.ToString()));
+            if (list.Count > PawnHistoryDepth) list.RemoveAt(0);
+        }
+        catch (Exception)
+        {
+            // только диагностика
+        }
+    }
+
+    /// <summary>Разбивка пешек карты на тике проверки; null — такого тика уже (или ещё) нет.</summary>
+    public static string? PawnsAt(int mapId, int tick)
+    {
+        if (!pawnHistory.TryGetValue(mapId, out List<(int tick, string dump)>? list)) return null;
+        foreach ((int t, string d) in list)
+            if (t == tick) return d;
+        return null;
+    }
+
     public static void DumpPawns(Map map, StringBuilder sb)
     {
         var list = new List<Pawn>(map.mapPawns.AllPawnsSpawned);
