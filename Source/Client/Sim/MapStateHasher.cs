@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using Verse;
 
 namespace RWMLWC.Client.Sim;
@@ -151,6 +154,48 @@ public static class MapStateHasher
     /// <summary>
     /// Построчный список вещей карты для сравнения двух запусков: номер;тип;x;z;поворот;стопка;прочность.
     /// </summary>
+    /// <summary>
+    /// Пешки карты по одной строке: то же, что входит в хеш `pawns` (позиция, задание, ранения, здоровье, еда, сон,
+    /// настроение — числа точно, R), плюс ранения и мысли настроения с их значениями. По двум отчётам одного
+    /// расхождения видно, у какой пешки и в каком поле разница (раньше было видно только «различаются pawns»).
+    /// </summary>
+    public static void DumpPawns(Map map, StringBuilder sb)
+    {
+        var list = new List<Pawn>(map.mapPawns.AllPawnsSpawned);
+        list.Sort(ComparePawns);
+        var thoughts = new List<RimWorld.Thought>();
+        foreach (Pawn p in list)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            sb.Append(p.thingIDNumber).Append(';').Append(p.def.defName).Append(';').Append(p.Position.x).Append(',').Append(p.Position.z)
+              .Append(";dead=").Append(p.Dead).Append(";downed=").Append(p.Downed).Append(";job=").Append(p.CurJobDef?.defName ?? "-");
+            if (p.health != null)
+            {
+                sb.Append(";hp=").Append(p.health.summaryHealth.SummaryHealthPercent.ToString("R", inv)).Append(";hediffs=");
+                sb.Append(string.Join(",", p.health.hediffSet.hediffs.Select(h => h.def.defName + ":" + h.Severity.ToString("R", inv))));
+            }
+            if (p.needs != null)
+            {
+                sb.Append(";food=").Append(p.needs.food != null ? p.needs.food.CurLevel.ToString("R", inv) : "-");
+                sb.Append(";rest=").Append(p.needs.rest != null ? p.needs.rest.CurLevel.ToString("R", inv) : "-");
+                sb.Append(";mood=").Append(p.needs.mood != null ? p.needs.mood.CurLevel.ToString("R", inv) : "-");
+                if (p.needs.mood != null)
+                {
+                    thoughts.Clear();
+                    try
+                    {
+                        p.needs.mood.thoughts.memories.Memories.ForEach(m => thoughts.Add(m));
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    sb.Append(";memories=").Append(string.Join(",", thoughts.Select(t => t.def.defName + ":" + t.MoodOffset().ToString("R", inv))));
+                }
+            }
+            sb.AppendLine();
+        }
+    }
+
     public static void DumpThings(Map map, System.Text.StringBuilder sb)
     {
         tmpThings.Clear();
