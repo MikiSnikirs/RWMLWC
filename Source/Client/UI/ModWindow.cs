@@ -14,7 +14,9 @@ namespace RWMLWC.Client.SessionView;
 /// </summary>
 public static class ModStyle
 {
-    public const float DefaultOpacity = 0.6f;
+    // 0.78: на 30% плотнее прежних 0.6 (просьба игроков: фон окон был слишком прозрачным).
+    public const float DefaultOpacity = 0.78f;
+    private const float OldDefaultOpacity = 0.6f;
     private static float? _opacity;
 
     private static string PathOnDisk => System.IO.Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "ui.txt");
@@ -33,6 +35,9 @@ public static class ModStyle
                     {
                         RWMLWC.Server.SettingsFile f = RWMLWC.Server.SettingsFile.LoadOrCreate(PathOnDisk, "");
                         _opacity = (float)f.GetDouble("ui_opacity", DefaultOpacity, 0.2, 1.0);
+                        // Файл записан до смены значения по умолчанию и там прежнее значение по умолчанию — берём новое.
+                        if (f.GetInt("ui_opacity_v", 1, 1, 100) < 2 && Mathf.Abs(_opacity.Value - OldDefaultOpacity) < 0.005f)
+                            _opacity = DefaultOpacity;
                         _blur = f.GetInt("ui_blur", 0, 0, 1) == 1;
                     }
                 }

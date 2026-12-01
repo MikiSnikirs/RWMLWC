@@ -34,9 +34,81 @@ public static class ModConfigSync
     /// <summary>Сколько файлов записано в последний раз (для журнала прогона).</summary>
     public static int LastApplied { get; private set; }
 
-    /// <summary>Игрок вошёл в сеть (из общего порядка, одинаково у всех): отправить ему настройки, если отправитель — мы.</summary>
+    /// <summary>
+    /// Свои настройки для <c>Hello</c> (v11): все файлы настроек запущенных модов, отсутствующие — как «нет файла».
+    /// Сервер сравнивает их с настройками хозяина ещё до входа. Слишком большой набор не шлём (проверки не будет).
+    /// </summary>
+    public static byte[] PackOwn()
+    {
+        try
+        {
+            var files = new List<(string, byte[]?)>();
+            HashSet<string> ignored = RWMLWC.Client.Net.JoinMemory.ConfigIgnored;
+            foreach (string name in SettingsFileNames().Distinct().OrderBy(n => n, StringComparer.Ordinal))
+            {
+                if (ignored.Contains(name) || AlwaysIgnored(name)) continue; // мод переписывает их сам при запуске — не сверяем
+                string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
+                if (!File.Exists(path)) { files.Add((name, null)); continue; }
+                if (new FileInfo(path).Length > MaxFileBytes) continue; // огромный файл не сравниваем
+                files.Add((name, File.ReadAllBytes(path)));
+            }
+            byte[] packed = RWMLWC.Shared.ModConfigPack.Pack(files);
+            return packed.Length > RWMLWC.Shared.Protocol.ProtocolLimits.MaxBlobBytes / 2 ? Array.Empty<byte>() : packed;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] настройки модов для сервера не собраны: " + ex.Message);
+            return Array.Empty<byte>();
+        }
+    }
+
+    /// <summary>
+    /// Файлы, которые мод переписывает при каждом запуске по-своему у каждого игрока (у двух игроков они разные
+    /// всегда): ShowMeYourHands — t113c/t113j, свежая копия настроек c2 отличалась от c1 только этим файлом.
+    /// Его настройки — только отрисовка рук, на симуляцию не влияют.
+    /// </summary>
+    private static bool AlwaysIgnored(string fileName) =>
+        fileName.EndsWith("_ShowMeYourHandsMod.xml", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Записать настройки хозяина (из отказа сервера): прежние файлы — в RWMLWC/config-backup, «нет файла» — удалить
+    /// свой. Пишутся только файлы своих модов. Возвращает имена записанных.
+    /// </summary>
+    public static List<string> WriteOwnerFiles(List<(string name, byte[]? content)> files)
+    {
+        HashSet<string> allowed = new HashSet<string>(SettingsFileNames(), StringComparer.OrdinalIgnoreCase);
+        string backup = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "config-backup");
+        var written = new List<string>();
+        foreach ((string name, byte[]? content) in files)
+        {
+            if (!allowed.Contains(name) || name.IndexOfAny(new[] { '/', '\\' }) >= 0) continue;
+            string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
+            if (File.Exists(path))
+            {
+                Directory.CreateDirectory(backup);
+                File.Copy(path, Path.Combine(backup, name), overwrite: true);
+            }
+            if (content == null)
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            else
+            {
+                File.WriteAllBytes(path, content);
+            }
+            written.Add(name);
+        }
+        Log.Message($"[RWMLWC] записаны настройки модов хозяина ({written.Count}): {string.Join(", ", written)}. Прежние — в {backup}");
+        return written;
+    }
+
+    /// <summary>
+    /// Игрок вошёл в сеть. С v11 настройки сверяются при подключении (сервер отказывает с нужными файлами), а не
+    /// после входа: рассылка в сессии отключена. Команда <see cref="Kind"/> по-прежнему исполняется (тест TST-091).
+    /// </summary>
     public static void OnPresence(int playerId, bool online, IEnumerable<int> onlinePlayers)
     {
+        if (!TestTamper) return;
         if (!online || playerId == LockstepClient.PlayerId)
         {
             return;
@@ -159,7 +231,7 @@ public static class ModConfigSync
         }
     }
 
-    private static string ModLabel(string fileName)
+    internal static string ModLabel(string fileName)
     {
         foreach (Mod mod in LoadedModManager.ModHandles)
         {

@@ -55,6 +55,9 @@ public static class ProtocolLimits
     /// <summary>Курсоров от игрока в секунду (v5); лишние сервер отбрасывает.</summary>
     public const int MaxCursorsPerSecond = 20;
 
+    /// <summary>Отметок точки на карте от одного игрока за 3 секунды (v11): больше — сервер не пересылает.</summary>
+    public const int MaxPingsPer3Seconds = 3;
+
     /// <summary>Тревога по одной карте — не чаще раза в столько секунд (v6).</summary>
     public const int AlarmRepeatSeconds = 120;
 }

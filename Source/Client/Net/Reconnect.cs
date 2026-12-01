@@ -58,6 +58,7 @@ public static class Reconnect
     /// <summary>Раз в кадр в загруженной игре.</summary>
     public static void Frame()
     {
+        JoinMemory.RetryFrame();
         if (_selfTestAt > 0 && Time.realtimeSinceStartup >= _selfTestAt && _selfTestArm is { } a)
         {
             _selfTestAt = -1f;

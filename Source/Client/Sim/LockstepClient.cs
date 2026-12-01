@@ -289,6 +289,8 @@ public static class LockstepClient
                 PlayerName = playerName,
                 ModListHash = ModListHash(),
                 ModIds = ModIds(), // v10: сервер запоминает список сессии и отдаёт его при несовпадении
+                ModConfigs = ModConfigSync.PackOwn(), // v11: настройки модов сверяются до входа
+                AcceptConfigDiff = AcceptConfigDiffOnce,
                 // Версия локальной копии сейва (контракт v2): мир и тик, на котором стоит игра.
                 SaveWorldId = Current.Game != null ? unchecked((uint)Find.World.info.persistentRandomValue) : 0UL,
                 SaveTick = tickManager != null ? tickManager.TicksGame : 0,
@@ -332,7 +334,7 @@ public static class LockstepClient
         {
             // Окно, которое в одиночной игре останавливает время (торговля, выбор в письме, меню),
             // в сессии просит паузу у сервера — для всех; закрылось — возвращаем прежнюю скорость.
-            bool forcePaused = tickManager.ForcePaused;
+            bool forcePaused = SessionForcePaused(tickManager);
             if (forcePaused && !forcePauseActive)
             {
                 forcePauseActive = true;
@@ -366,6 +368,8 @@ public static class LockstepClient
         {
             case WelcomeMessage welcome:
                 PlayerId = welcome.PlayerId;
+                // Вошли: записанные настройки хоста больше не «только что записанные» (см. Dialog_SessionConfigs.OnReject).
+                if (RWMLWC.Client.Net.JoinMemory.ConfigsWritten.Count > 0) RWMLWC.Client.Net.JoinMemory.ConfigsWritten = new HashSet<string>();
                 MapAccess.NotePlayer(welcome.PlayerId);
                 tickUpTo = welcome.ServerTick;
                 sessionSeed = welcome.SessionSeed;
@@ -403,6 +407,9 @@ public static class LockstepClient
                 // Моды не совпали, а сервер прислал свой список: предложить поставить его и перезапустить игру.
                 if (reject.Reason == RejectReason.ModListMismatch && reject.ModIds.Count > 0)
                     Find.WindowStack.Add(new RWMLWC.Client.Net.Dialog_SessionModList(reject.ModIds));
+                // Моды те же, настройки другие: предложить записать настройки хозяина (или войти без этого).
+                if (reject.Reason == RejectReason.ModConfigMismatch && reject.ModConfigs.Length > 0)
+                    RWMLWC.Client.Net.Dialog_SessionConfigs.OnReject(RWMLWC.Shared.ModConfigPack.Unpack(reject.ModConfigs));
                 break;
 
             case TickMessage tick:
@@ -593,6 +600,11 @@ public static class LockstepClient
     private static void OnNotice(NoticeMessage notice)
     {
         TestAutomation.Note($"lockstep: notice {(ushort)notice.Code}: {notice.Text}");
+        if (notice.Code == NoticeCode.SnapshotTakeOver)
+        {
+            TakeOverWorldSending(notice.Text);
+            return;
+        }
         if ((ushort)notice.Code != NoticeDesync)
         {
             if (Current.ProgramState == ProgramState.Playing)
@@ -727,6 +739,29 @@ public static class LockstepClient
         state = State.Loading;
         gameLoadedPending = false;
         RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(SplitColonies.StripForeignMaps(packed)));
+    }
+
+    /// <summary>
+    /// Отдающий мир ушёл, сервер назначил нас (v11): мы стоим в той же точке общего порядка, что и при заказе снимка
+    /// (ждём его, ничего не исполняя), поэтому снимаем свой мир, шлём его с тем же номером и загружаем сами, как отдающий.
+    /// </summary>
+    private static void TakeOverWorldSending(string text)
+    {
+        TickManager? tickManager = Find.TickManager;
+        if (!int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int id)
+            || state != State.WaitingSnapshot || id != expectedSnapshotId || tickManager == null || connection == null
+            || Current.ProgramState != ProgramState.Playing || PerMapSim.Split)
+        {
+            TestAutomation.Note($"lockstep: take over snapshot {text}: not possible here (state={state}, expected={expectedSnapshotId})");
+            return;
+        }
+        byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
+        int count = SendWorldChunks(expectedSnapshotId, packed, tickManager.TicksGame);
+        TestAutomation.Note($"lockstep: took over snapshot {id} at tick {tickManager.TicksGame}: {stats}, {count} chunks sent; reloading it here too");
+        Log.Message("[RWMLWC] игрок, отдававший мир, вышел — мир отдаём мы");
+        state = State.Loading;
+        gameLoadedPending = false;
+        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(packed));
     }
 
     /// <summary>
@@ -904,10 +939,45 @@ public static class LockstepClient
             incomingSnapshots[chunk.SnapshotId] = parts;
         }
         parts[chunk.ChunkIndex] = chunk.Data;
+        lastChunkClock.Restart();
         TryLoadExpectedSnapshot();
     }
 
     private static string curtainText = "Синхронизация мира…";
+
+    private static readonly Stopwatch lastChunkClock = new Stopwatch();
+
+    /// <summary>
+    /// Ход загрузки мира, которого ждёт этот клиент: (получено кусков, всего кусков, получено байт); null — снимок не
+    /// ждём. Всего 0 — передача ещё не началась (отдающий снимает мир).
+    /// </summary>
+    public static (int got, int total, long bytes)? SnapshotProgress
+    {
+        get
+        {
+            if (state != State.WaitingSnapshot) return null;
+            if (expectedSnapshotId < 0 || !incomingSnapshots.TryGetValue(expectedSnapshotId, out byte[]?[]? parts)) return (0, 0, 0);
+            int got = 0;
+            long bytes = 0;
+            foreach (byte[]? p in parts)
+                if (p != null) { got++; bytes += p.Length; }
+            return (got, parts.Length, bytes);
+        }
+    }
+
+    /// <summary>Сколько секунд не приходило ни одного куска мира (для подсказки «передача остановилась»).</summary>
+    public static double SecondsSinceChunk => lastChunkClock.IsRunning ? lastChunkClock.Elapsed.TotalSeconds : 0;
+
+    /// <summary>Текст и доля для полосы загрузки мира; null — мир не загружается.</summary>
+    public static (string text, float fraction)? SnapshotProgressLine()
+    {
+        if (state == State.Loading) return ("Мир получен, игра загружает его…", 1f);
+        if (SnapshotProgress is not { } p) return null;
+        if (p.total == 0) return ("Жду мир: игрок, который его отдаёт, сохраняет игру…", 0f);
+        string line = $"Получение мира: {p.got} из {p.total} частей ({p.bytes / 1048576.0:0.0} МБ)";
+        if (p.got < p.total && SecondsSinceChunk > 20) line += $" — нет данных {SecondsSinceChunk:0} с";
+        return (line, p.got / (float)p.total);
+    }
 
     private static void TryLoadExpectedSnapshot()
     {
@@ -1085,6 +1155,39 @@ public static class LockstepClient
 
     /// <summary>Пароль для следующего подключения (v6, T-068); задают окна подключения и хост сессии.</summary>
     public static string ConnectPassword = "";
+
+    /// <summary>
+    /// Окна, которые ставят игру на паузу только у самого игрока: меню по Esc, настройки, настройки модов, клавиши.
+    /// В сессии они паузу у всех не просят — мир идёт дальше (как в RimWorld Multiplayer).
+    /// </summary>
+    private static bool IsLocalPauseWindow(Window w) =>
+        w is MainTabWindow_Menu || w is Dialog_Options || w is Dialog_ModSettings || w is Dialog_KeyBindings
+        || w is RWMLWC.Client.SessionView.ModWindow || w.GetType().Name == "Window_Analyzer";
+
+    /// <summary>
+    /// Как <c>TickManager.ForcePaused</c>, но окна только для себя (<see cref="IsLocalPauseWindow"/>) не считаются:
+    /// раньше Esc у одного игрока ставил общую паузу.
+    /// </summary>
+    private static bool SessionForcePaused(TickManager tickManager) => tickManager.ForcePaused; // уже без окон «для себя» (Patch_TickManager_ForcePaused)
+
+    /// <summary>
+    /// Пауза по <c>TickManager.ForcePaused</c> в сессии: как в игре, но окна «для себя» (<see cref="IsLocalPauseWindow"/>)
+    /// паузы не ставят — ни у открывшего (игра под меню идёт), ни у остальных.
+    /// </summary>
+    internal static bool ForcePausedInSession()
+    {
+        if (LongEventHandler.ForcePause || Find.TilePicker.Active || WorldComponent_GravshipController.CutsceneInProgress
+            || (Find.GravshipController?.LandingAreaConfirmationInProgress ?? false) || MapGenerator.debugMode)
+            return true;
+        WindowStack? stack = Find.WindowStack;
+        if (stack == null) return false;
+        foreach (Window w in stack.Windows)
+            if (w.forcePause && !IsLocalPauseWindow(w)) return true;
+        return false;
+    }
+
+    /// <summary>Игрок выбрал «войти без обновления настроек»: следующие подключения не сверяют настройки модов.</summary>
+    public static bool AcceptConfigDiffOnce;
 
     /// <summary>Отправить серверу сообщение не про симуляцию (чат и т. п., T-025). false — нет сессии.</summary>
     public static bool TrySend(Message message)

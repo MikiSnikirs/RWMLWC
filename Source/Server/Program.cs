@@ -444,7 +444,7 @@ internal static class Program
                         }
                         if (s.ModList is not { } list) { Console.WriteLine("список модов сессии ещё не задан: его задаст первый вошедший"); return; }
                         if (list.Ids == null) { Console.WriteLine($"список модов задан старым клиентом: известен только хеш {list.Hash:X16}"); return; }
-                        Console.WriteLine($"модов в сессии: {list.Ids.Count} (в порядке загрузки)");
+                        Console.WriteLine($"модов в сессии: {list.Ids.Count} (в порядке загрузки); хозяин настроек модов: {s.ConfigOwner ?? "не задан"}");
                         for (int i = 0; i < list.Ids.Count; i++) Console.WriteLine($"  {i + 1}. {list.Ids[i]}");
                     });
                     break;

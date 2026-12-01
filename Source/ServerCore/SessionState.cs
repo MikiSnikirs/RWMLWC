@@ -47,6 +47,8 @@ public sealed class SessionStateFile
         public ulong? ModListHash { get; set; }
         /// <summary>Моды сессии в порядке загрузки (packageId в нижнем регистре).</summary>
         public List<string>? ModIds { get; set; }
+        /// <summary>Хозяин настроек модов (имя игрока); сами файлы — в отдельном файле рядом (<see cref="SaveBlob"/>).</summary>
+        public string? ConfigOwner { get; set; }
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -59,6 +61,26 @@ public sealed class SessionStateFile
     {
         if (!File.Exists(Path)) return null;
         return JsonSerializer.Deserialize<Data>(File.ReadAllText(Path), Json);
+    }
+
+    /// <summary>Файл данных рядом с session.json; null — удалить.</summary>
+    public void SaveBlob(string name, byte[]? content)
+    {
+        string path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!, name);
+        if (content == null)
+        {
+            if (File.Exists(path)) File.Delete(path);
+            return;
+        }
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path + ".tmp", content);
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    public byte[]? LoadBlob(string name)
+    {
+        string path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!, name);
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
     }
 
     public void Save(Data data)

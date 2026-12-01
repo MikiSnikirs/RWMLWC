@@ -33,6 +33,8 @@ public enum MessageType : ushort
     PlayerState = 22,
     Alarm = 23,
     TickAck = 24,
+    /// <summary>Отметка точки на карте (v11): только интерфейс, в общий порядок не входит.</summary>
+    MapPing = 25,
 }
 
 /// <summary>
@@ -68,6 +70,11 @@ public enum RejectReason : byte
     /// Клиент предлагает создать или загрузить мир и подключается сам, когда игра начнётся.
     /// </summary>
     NoWorld = 8,
+    /// <summary>
+    /// Моды и порядок совпадают, а настройки модов отличаются от настроек хозяина сессии (v11). В отказе — файлы
+    /// хозяина, которые у игрока другие; клиент предлагает записать их и перезапустить игру.
+    /// </summary>
+    ModConfigMismatch = 9,
 }
 
 /// <summary>Константы полей.</summary>
@@ -161,6 +168,10 @@ public sealed class HelloMessage : Message
     /// запоминает список сессии и при несовпадении отдаёт его в отказе, чтобы клиент мог поставить такой же.
     /// </summary>
     public List<string> ModIds = new();
+    /// <summary>Настройки модов игрока (<see cref="ModConfigPack"/>, v11); пусто — не прислал.</summary>
+    public byte[] ModConfigs = Array.Empty<byte>();
+    /// <summary>Войти, даже если настройки модов отличаются от хозяйских (игрок выбрал «войти без обновления», v11).</summary>
+    public bool AcceptConfigDiff;
 
     public override void Write(PacketWriter w)
     {
@@ -173,6 +184,8 @@ public sealed class HelloMessage : Message
         w.WriteInt32(SaveTick);
         w.WriteString(Password);
         ModListCodec.Write(w, ModIds);
+        w.WriteBytes(ModConfigs);
+        w.WriteBool(AcceptConfigDiff);
     }
 
     internal static HelloMessage Read(ref PacketReader r)
@@ -191,6 +204,8 @@ public sealed class HelloMessage : Message
         // ответил понятным отказом «другая версия протокола», а не разрывом из-за нехватки данных.
         if (r.Remaining > 0) msg.Password = r.ReadString();
         if (r.Remaining > 0) msg.ModIds = ModListCodec.Read(ref r);
+        if (r.Remaining > 0) msg.ModConfigs = r.ReadBytes();
+        if (r.Remaining > 0) msg.AcceptConfigDiff = r.ReadBool();
         return msg;
     }
 }
@@ -243,12 +258,15 @@ public sealed class RejectMessage : Message
     /// регистре); клиент предлагает поставить его и перезапустить игру. Необязательное поле в конце.
     /// </summary>
     public List<string> ModIds = new();
+    /// <summary>При <see cref="RejectReason.ModConfigMismatch"/> — файлы настроек хозяина, которые у игрока другие (v11).</summary>
+    public byte[] ModConfigs = Array.Empty<byte>();
 
     public override void Write(PacketWriter w)
     {
         w.WriteByte((byte)Reason);
         w.WriteString(Detail);
         ModListCodec.Write(w, ModIds);
+        w.WriteBytes(ModConfigs);
     }
 
     internal static RejectMessage Read(ref PacketReader r)
@@ -259,18 +277,18 @@ public sealed class RejectMessage : Message
             Detail = r.ReadString(),
         };
         if (r.Remaining > 0) msg.ModIds = ModListCodec.Read(ref r);
+        if (r.Remaining > 0) msg.ModConfigs = r.ReadBytes();
         return msg;
     }
 }
 
-/// <summary>Список модов в сообщениях: число и строки. Пустой список не пишется вовсе (старые версии его не ждут).</summary>
+/// <summary>Список модов в сообщениях: число и строки (с v11 пишется всегда, пустой — числом 0).</summary>
 internal static class ModListCodec
 {
     public const int MaxMods = 4096;
 
     public static void Write(PacketWriter w, List<string> ids)
     {
-        if (ids.Count == 0) return;
         w.WriteInt32(ids.Count);
         foreach (string id in ids) w.WriteString(id);
     }
@@ -655,6 +673,11 @@ public enum NoticeCode : ushort
     Desync = 3,
     /// <summary>Выбранный цвет уже занят другим игроком (v5); цвет игрока не изменился.</summary>
     ColorTaken = 4,
+    /// <summary>
+    /// Отдающий мир ушёл, не дослав снимок (v11): получатель этого сообщения отдаёт мир вместо него. Текст — номер
+    /// снимка (SnapshotId); снимок снимается с мира в той же точке общего порядка (все ждущие стоят на ней).
+    /// </summary>
+    SnapshotTakeOver = 5,
 }
 
 /// <summary>Сервер → клиенту: предупреждение или сведение для показа игроку; соединение не рвёт.</summary>
@@ -842,6 +865,36 @@ public sealed class CursorMessage : Message
     }
 
     internal static CursorMessage Read(ref PacketReader r) => new()
+    {
+        PlayerId = r.ReadInt32(),
+        MapId = r.ReadInt32(),
+        X = BitConverter.Int32BitsToSingle(r.ReadInt32()),
+        Z = BitConverter.Int32BitsToSingle(r.ReadInt32()),
+    };
+}
+
+/// <summary>
+/// Отметка точки на карте (v11): клиент → сервер (PlayerId не важен), сервер → всем остальным в сети с номером
+/// отметившего. Только интерфейс — кольцо в цвете игрока и сообщение со ссылкой на точку.
+/// </summary>
+public sealed class MapPingMessage : Message
+{
+    public override MessageType Type => MessageType.MapPing;
+
+    public int PlayerId;
+    public int MapId;
+    public float X;
+    public float Z;
+
+    public override void Write(PacketWriter w)
+    {
+        w.WriteInt32(PlayerId);
+        w.WriteInt32(MapId);
+        w.WriteInt32(BitConverter.SingleToInt32Bits(X));
+        w.WriteInt32(BitConverter.SingleToInt32Bits(Z));
+    }
+
+    internal static MapPingMessage Read(ref PacketReader r) => new()
     {
         PlayerId = r.ReadInt32(),
         MapId = r.ReadInt32(),

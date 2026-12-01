@@ -64,6 +64,9 @@ public static class SessionUi
             case AlarmMessage alarm:
                 RWMLWC.Client.Absence.IdleAlarm.OnAlarm(alarm);
                 break;
+            case MapPingMessage ping:
+                RWMLWC.Client.Maps.MapPings.Receive(ping);
+                break;
             case CursorMessage cursor:
                 if (cursor.MapId == CursorMessage.NoCursor) Cursors.Remove(cursor.PlayerId);
                 else Cursors[cursor.PlayerId] = new RemoteCursor(cursor.MapId, cursor.X, cursor.Z, Time.realtimeSinceStartup);

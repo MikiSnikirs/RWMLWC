@@ -249,6 +249,13 @@ public static class SyncCurtain
         Widgets.Label(box, text);
         Text.Anchor = TextAnchor.UpperLeft;
         Text.Font = GameFont.Small;
+        // Под надписью — ход получения мира (если ждём его от другого игрока или сервера).
+        if (RWMLWC.Client.Sim.LockstepClient.SnapshotProgressLine() != null)
+        {
+            Rect bar = new Rect(box.x, box.yMax + 4f, box.width, 48f);
+            Widgets.DrawBoxSolid(bar, new Color(0f, 0f, 0f, 0.75f));
+            RWMLWC.Client.SessionView.SnapshotProgressBar.Draw(bar.ContractedBy(6f));
+        }
         if (!shotTaken && Event.current.type == EventType.Repaint)
         {
             shotTaken = true;

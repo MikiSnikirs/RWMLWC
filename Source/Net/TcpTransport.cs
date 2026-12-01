@@ -22,6 +22,9 @@ namespace RWMLWC.Net;
 /// </summary>
 public static class TcpTransport
 {
+    /// <summary>Подключение и рукопожатие TLS через интернет: не дольше этого.</summary>
+    public static TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(20);
+
     public static async Task<IConnection> ConnectAsync(string host, int port, string certThumbprintSha256, CancellationToken ct = default)
     {
         var client = new TcpClient { NoDelay = true };
@@ -29,7 +32,7 @@ public static class TcpTransport
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(QuicTransport.IdleTimeout);
+            timeout.CancelAfter(HandshakeTimeout);
             await client.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
             ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
