@@ -103,6 +103,10 @@ public static class BugReport
                         StringBuilder pawns = new StringBuilder();
                         MapStateHasher.DumpPawns(map, pawns);
                         AddText(zip, $"pawns-map{map.uniqueID}.txt", pawns.ToString());
+                        // Разбивка на тике, где сервер увидел расхождение, — одинаковый тик у обоих игроков.
+                        int at = LockstepClient.DesyncHashTick;
+                        string? atDump = at >= 0 ? MapStateHasher.PawnsAt(map.uniqueID, at) : null;
+                        if (atDump != null) AddText(zip, $"pawns-at-{at}-map{map.uniqueID}.txt", atDump);
                     }
                     catch (Exception ex)
                     {

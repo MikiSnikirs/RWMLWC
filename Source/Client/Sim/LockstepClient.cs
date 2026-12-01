@@ -595,6 +595,9 @@ public static class LockstepClient
 
     /// <summary>Тик и реальное время (Time.realtimeSinceStartup) последнего расхождения; -1 — не было. Для панели RWMLWC.</summary>
     public static int LastDesyncTick { get; private set; } = -1;
+
+    /// <summary>Тик проверки хешей из последнего уведомления о расхождении; -1 — нет.</summary>
+    public static int DesyncHashTick { get; private set; } = -1;
     public static float LastDesyncAt { get; private set; } = -1f;
 
     private static void OnNotice(NoticeMessage notice)
@@ -621,6 +624,9 @@ public static class LockstepClient
         resyncClock.Restart();
         ResyncsStarted++;
         LastDesyncTick = Find.TickManager?.TicksGame ?? 0;
+        // Тик проверки, на котором сервер увидел разницу («карта 0 тик 406620: …»): отчёт кладёт разбивку пешек за него.
+        System.Text.RegularExpressions.Match hashTick = System.Text.RegularExpressions.Regex.Match(notice.Text, @"тик (\d+)");
+        DesyncHashTick = hashTick.Success && int.TryParse(hashTick.Groups[1].Value, out int ht) ? ht : -1;
         LastDesyncAt = UnityEngine.Time.realtimeSinceStartup;
         TestAutomation.Note("lockstep: desync reported, the server orders a common snapshot");
         // Отчёт с разбором хеша до перезагрузки: по отчётам двух игроков видно, какая часть разошлась.
@@ -1142,6 +1148,7 @@ public static class LockstepClient
             message.Parts.Add(new HashPart("pawns", hash.pawns));
             message.Parts.Add(new HashPart("rand", hash.rand));
             conn.Send(message);
+            MapStateHasher.RecordPawns(maps[i], tick); // для отчёта о расхождении — у всех на этом же тике
         }
         // Уровень мира (T-073): карта, которая есть только у одного игрока, ни с чем выше не сравнится.
         conn.Send(new MapHashMessage { MapId = ProtocolIds.WorldMapId, Tick = tick, Total = WorldStateHasher.Compute() });
