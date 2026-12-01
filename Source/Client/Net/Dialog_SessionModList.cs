@@ -19,7 +19,10 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
 {
     private readonly List<string> _session;
     private readonly ModListDiff _diff;
+    // Нет у игрока среди включённых: установлены (включатся) и не установлены вовсе.
+    private readonly List<string> _toEnable, _notInstalled;
     private Vector2 _scroll;
+    private bool _autoChecked;
 
     public override Vector2 InitialSize => new Vector2(620f, 560f);
 
@@ -27,6 +30,9 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
     {
         _session = sessionModIds;
         _diff = ModListDiff.Compare(sessionModIds, LockstepClient.ModIds());
+        _toEnable = _diff.Missing.Where(id => Resolve(id) != null).ToList();
+        _notInstalled = _diff.Missing.Where(id => Resolve(id) == null).ToList();
+        TestAutomation.Note($"modlist: session {sessionModIds.Count}, to enable {_toEnable.Count}, not installed {_notInstalled.Count}, extra {_diff.Extra.Count}, order differs {_diff.OrderDiffers}");
         doCloseX = true;
         closeOnClickedOutside = false;
         absorbInputAroundWindow = true;
@@ -42,7 +48,7 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
         Text.Font = GameFont.Small;
         float y = inRect.y + 38f;
 
-        string intro = _diff.Missing.Count == 0
+        string intro = _notInstalled.Count == 0
             ? "Все моды сессии у вас установлены. Кнопка ниже включит их в порядке сессии (остальные выключит), сохранит список и перезапустит игру; после перезапуска подключение начнётся само."
             : "Часть модов сессии у вас не установлена — подпишитесь на них или установите, затем снова подключитесь.";
         float h = Text.CalcHeight(intro, inRect.width);
@@ -50,10 +56,15 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
         y += h + 6f;
 
         var lines = new List<(string text, Color color)>();
-        if (_diff.Missing.Count > 0)
+        if (_notInstalled.Count > 0)
         {
-            lines.Add(($"Не установлены ({_diff.Missing.Count}):", Color.white));
-            foreach (string id in _diff.Missing) lines.Add(("    " + id, new Color(1f, 0.45f, 0.45f)));
+            lines.Add(($"Не установлены ({_notInstalled.Count}):", Color.white));
+            foreach (string id in _notInstalled) lines.Add(("    " + id, new Color(1f, 0.45f, 0.45f)));
+        }
+        if (_toEnable.Count > 0)
+        {
+            lines.Add(($"Будут включены ({_toEnable.Count}):", Color.white));
+            foreach (string id in _toEnable) lines.Add(("    " + NameOf(id), new Color(0.55f, 0.9f, 0.55f)));
         }
         if (_diff.Extra.Count > 0)
         {
@@ -81,7 +92,18 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
         GUI.color = Color.white;
         Text.Font = GameFont.Small;
 
-        bool canApply = _diff.Missing.Count == 0;
+        bool canApply = _notInstalled.Count == 0;
+        if (!_autoChecked)
+        {
+            _autoChecked = true;
+            // Тест: метка modlistapply=1 — нажать кнопку сразу.
+            if (canApply && RWMLWC.Client.World.CaravanSelfTest.ArmKey("modlistapply=1"))
+            {
+                TestAutomation.Note("modlist: applying the session list (modlistapply=1)");
+                Apply();
+                return;
+            }
+        }
         var apply = new Rect(inRect.x, inRect.yMax - 36f, inRect.width * 0.62f, 36f);
         if (Widgets.ButtonText(apply, "Поставить моды сессии и перезапустить", active: canApply) && canApply) Apply();
         if (Widgets.ButtonText(new Rect(apply.xMax + 10f, apply.y, inRect.xMax - apply.xMax - 10f, 36f), "Закрыть")) Close();
