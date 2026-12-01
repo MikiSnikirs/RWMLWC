@@ -1226,7 +1226,10 @@ public static class LockstepClient
     private static readonly Stopwatch pingClock = new Stopwatch();
 
     /// <summary>Попросить у сервера скорость (0 — пауза, 1..4 — как TimeSpeed). Повторы не шлём.</summary>
-    public static void RequestSpeed(int speed)
+    public static void RequestSpeed(int speed) => RequestSpeed(speed, false);
+
+    /// <summary><paramref name="chosen"/> — игрок сам выбрал скорость или паузу: сервер ставит её всем (v12).</summary>
+    public static void RequestSpeed(int speed, bool chosen)
     {
         if (state != State.InSession || connection == null)
         {
@@ -1246,12 +1249,12 @@ public static class LockstepClient
             return;
         }
         heldSpeed = -1;
-        if (speed == sentSpeed)
+        if (speed == sentSpeed && !chosen)
         {
             return;
         }
         sentSpeed = speed;
-        connection.Send(new SpeedRequestMessage { Speed = (byte)speed });
+        connection.Send(new SpeedRequestMessage { Speed = (byte)speed, Explicit = chosen });
     }
 
     /// <summary>Игрок нажал паузу: если сейчас пауза — просим прежнюю скорость, иначе паузу.</summary>
@@ -1259,12 +1262,12 @@ public static class LockstepClient
     {
         if (serverSpeed == 0)
         {
-            RequestSpeed(sentSpeed > 0 ? sentSpeed : 1);
+            RequestSpeed(sentSpeed > 0 ? sentSpeed : 1, true);
         }
         else
         {
             // Запоминать «прежнюю» не нужно: sentSpeed останется 0, а при снятии паузы попросим 1.
-            RequestSpeed(0);
+            RequestSpeed(0, true);
         }
     }
 
@@ -1344,7 +1347,7 @@ internal static class Patch_TickManager_CurTimeSpeed_Set
         {
             return true;
         }
-        LockstepClient.RequestSpeed((int)value);
+        LockstepClient.RequestSpeed((int)value, true); // выбор игрока (кнопки, клавиши 1–4) — всем
         return false;
     }
 }
