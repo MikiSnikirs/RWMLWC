@@ -33,6 +33,8 @@ public enum MessageType : ushort
     PlayerState = 22,
     Alarm = 23,
     TickAck = 24,
+    /// <summary>Отметка точки на карте (v11): только интерфейс, в общий порядок не входит.</summary>
+    MapPing = 25,
 }
 
 /// <summary>
@@ -863,6 +865,36 @@ public sealed class CursorMessage : Message
     }
 
     internal static CursorMessage Read(ref PacketReader r) => new()
+    {
+        PlayerId = r.ReadInt32(),
+        MapId = r.ReadInt32(),
+        X = BitConverter.Int32BitsToSingle(r.ReadInt32()),
+        Z = BitConverter.Int32BitsToSingle(r.ReadInt32()),
+    };
+}
+
+/// <summary>
+/// Отметка точки на карте (v11): клиент → сервер (PlayerId не важен), сервер → всем остальным в сети с номером
+/// отметившего. Только интерфейс — кольцо в цвете игрока и сообщение со ссылкой на точку.
+/// </summary>
+public sealed class MapPingMessage : Message
+{
+    public override MessageType Type => MessageType.MapPing;
+
+    public int PlayerId;
+    public int MapId;
+    public float X;
+    public float Z;
+
+    public override void Write(PacketWriter w)
+    {
+        w.WriteInt32(PlayerId);
+        w.WriteInt32(MapId);
+        w.WriteInt32(BitConverter.SingleToInt32Bits(X));
+        w.WriteInt32(BitConverter.SingleToInt32Bits(Z));
+    }
+
+    internal static MapPingMessage Read(ref PacketReader r) => new()
     {
         PlayerId = r.ReadInt32(),
         MapId = r.ReadInt32(),

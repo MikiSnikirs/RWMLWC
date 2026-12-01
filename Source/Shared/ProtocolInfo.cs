@@ -18,7 +18,8 @@ public static class ProtocolInfo
     /// 7 — служебная команда 102 «игрок в сети / не в сети» (T-032), «управляющий» — права до возвращения владельца (T-042).
     /// 9 — <c>TickAck</c>: клиент сообщает свой тик раз в 10 тиков; сервер ограничивает отрыв часов в реальном времени (max_lead_ms).
     /// 10 — список модов: &lt;c&gt;Hello.ModIds&lt;/c&gt; и &lt;c&gt;Reject.ModIds&lt;/c&gt; (сервер запоминает список сессии и отдаёт его при несовпадении).
-    /// 11 — настройки модов при входе: &lt;c&gt;Hello.ModConfigs&lt;/c&gt;, &lt;c&gt;Hello.AcceptConfigDiff&lt;/c&gt;, &lt;c&gt;Reject.ModConfigs&lt;/c&gt;, отказ &lt;c&gt;ModConfigMismatch&lt;/c&gt;.
+    /// 11 — настройки модов при входе: &lt;c&gt;Hello.ModConfigs&lt;/c&gt;, &lt;c&gt;Hello.AcceptConfigDiff&lt;/c&gt;, &lt;c&gt;Reject.ModConfigs&lt;/c&gt;, отказ &lt;c&gt;ModConfigMismatch&lt;/c&gt;;
+    /// &lt;c&gt;Notice SnapshotTakeOver&lt;/c&gt;; отметка точки на карте &lt;c&gt;MapPing&lt;/c&gt;.
     /// </summary>
     public const int ProtocolVersion = 11;
 

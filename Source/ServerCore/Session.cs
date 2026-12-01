@@ -214,6 +214,7 @@ public sealed class Session
 
         /// <summary>Когда (часы сессии, мс) пересылались курсоры игрока за последнюю секунду — для ограничения частоты.</summary>
         internal Queue<double> CursorTimes { get; } = new();
+        internal Queue<double> PingTimes { get; } = new();
     }
 
     private sealed class Pending
@@ -765,6 +766,10 @@ public sealed class Session
 
             case CursorMessage cursor:
                 ForwardCursor(player, cursor);
+                break;
+
+            case MapPingMessage ping:
+                ForwardPing(player, ping);
                 break;
 
             case PlayerStateMessage state:
@@ -1390,6 +1395,18 @@ public sealed class Session
         if (recent.Count >= ProtocolLimits.MaxCursorsPerSecond) return;
         recent.Enqueue(_clockMs);
         var forward = new CursorMessage { PlayerId = player.Id, MapId = cursor.MapId, X = cursor.X, Z = cursor.Z };
+        foreach (Player p in _players)
+            if (p != player && p.Online) p.Connection.Send(forward);
+    }
+
+    /// <summary>Отметка точки на карте (v11): остальным в сети, не больше MaxPingsPer3Seconds за 3 с от игрока.</summary>
+    private void ForwardPing(Player player, MapPingMessage ping)
+    {
+        Queue<double> recent = player.PingTimes;
+        while (recent.Count > 0 && _clockMs - recent.Peek() >= 3000) recent.Dequeue();
+        if (recent.Count >= ProtocolLimits.MaxPingsPer3Seconds) return;
+        recent.Enqueue(_clockMs);
+        var forward = new MapPingMessage { PlayerId = player.Id, MapId = ping.MapId, X = ping.X, Z = ping.Z };
         foreach (Player p in _players)
             if (p != player && p.Online) p.Connection.Send(forward);
     }

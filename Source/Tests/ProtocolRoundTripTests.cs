@@ -49,6 +49,7 @@ public class ProtocolRoundTripTests
         yield return new object[] { new HelloMessage { PlayerName = "p", Password = "секрет" } };
         yield return new object[] { new CursorMessage { PlayerId = 3, MapId = 0, X = 123.25f, Z = -0.5f } };
         yield return new object[] { new CursorMessage { PlayerId = 1, MapId = CursorMessage.NoCursor } };
+        yield return new object[] { new MapPingMessage { PlayerId = 2, MapId = 5, X = 10.5f, Z = 77.25f } };
         yield return new object[] { new NoticeMessage { Code = NoticeCode.ColorTaken, Text = "Цвет занят" } };
         yield return new object[] { new CommandRejectedMessage { ClientSeq = 9, MapId = 0, Required = PermissionLevel.Full, Had = PermissionLevel.Build } };
     }
