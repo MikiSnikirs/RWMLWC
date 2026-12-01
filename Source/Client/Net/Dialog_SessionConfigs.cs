@@ -20,6 +20,31 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
 
     public override Vector2 InitialSize => new Vector2(640f, 560f);
 
+    /// <summary>
+    /// Отказ сервера по настройкам. Файлы, которые мы уже записывали из настроек хоста и которые после перезапуска
+    /// снова другие, мод переписывает сам — они запоминаются как несравниваемые. Если других отличий нет, вход
+    /// повторяется сразу, без окна.
+    /// </summary>
+    public static void OnReject(List<(string name, byte[]? content)> files)
+    {
+        HashSet<string> written = JoinMemory.ConfigsWritten;
+        List<string> selfRewriting = files.Where(f => written.Contains(f.name)).Select(f => f.name).ToList();
+        if (selfRewriting.Count > 0)
+        {
+            JoinMemory.IgnoreConfigs(selfRewriting);
+            JoinMemory.ConfigsWritten = new HashSet<string>();
+            Log.Message("[RWMLWC] настройки этих модов меняются сами при запуске — больше не сверяются: " + string.Join(", ", selfRewriting));
+            TestAutomation.Note("modconfig: self-rewriting, ignored from now on: " + string.Join(", ", selfRewriting));
+        }
+        List<(string name, byte[]? content)> rest = files.Where(f => !selfRewriting.Contains(f.name)).ToList();
+        if (rest.Count == 0)
+        {
+            JoinMemory.RetryIn(2f); // сразу нельзя: прежнее соединение ещё закрывается
+            return;
+        }
+        Find.WindowStack.Add(new Dialog_SessionConfigs(rest));
+    }
+
     public Dialog_SessionConfigs(List<(string name, byte[]? content)> files)
     {
         _files = files;
@@ -74,7 +99,7 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
         if (auto) TestAutomation.Note("modconfig: applying the host settings (configapply=1)");
         if (Widgets.ButtonText(apply, "Обновить настройки как у хоста и перезапустить") || auto)
         {
-            ModConfigSync.WriteOwnerFiles(_files);
+            JoinMemory.ConfigsWritten = new HashSet<string>(ModConfigSync.WriteOwnerFiles(_files), System.StringComparer.OrdinalIgnoreCase);
             JoinMemory.ConfigsApplied = Key(_files);
             JoinMemory.RequestRejoinAfterRestart();
             GenCommandLine.Restart();

@@ -5600,7 +5600,7 @@ public static class TestAutomation
             }
             return;
         }
-        if (automationActive && Current.Game != null && Find.TickManager.CurTimeSpeed == TimeSpeed.Paused)
+        if (automationActive && Current.Game != null && Find.TickManager.CurTimeSpeed == TimeSpeed.Paused && !TestPerf.HoldPause)
         {
             Find.TickManager.CurTimeSpeed = TimeSpeed.Superfast;
         }

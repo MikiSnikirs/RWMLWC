@@ -50,6 +50,27 @@ public static class JoinMemory
         set { Set("configsapplied", value); Save(); }
     }
 
+    /// <summary>
+    /// Файлы настроек, которые мод переписывает сам при запуске (после записи настроек хоста и перезапуска они снова
+    /// другие): их больше не сверяем — иначе вход зацикливается на «обновить и перезапустить».
+    /// </summary>
+    public static HashSet<string> ConfigIgnored => new HashSet<string>(Get("configignore").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+
+    public static void IgnoreConfigs(IEnumerable<string> names)
+    {
+        HashSet<string> set = ConfigIgnored;
+        foreach (string n in names) set.Add(n);
+        Set("configignore", string.Join("|", set));
+        Save();
+    }
+
+    /// <summary>Имена файлов, записанных из настроек хоста в последний раз.</summary>
+    public static HashSet<string> ConfigsWritten
+    {
+        get => new HashSet<string>(Get("configswritten").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+        set { Set("configswritten", string.Join("|", value)); Save(); }
+    }
+
     /// <summary>После перезапуска игры подключиться туда же, куда подключались последний раз.</summary>
     public static void RequestRejoinAfterRestart()
     {
@@ -57,9 +78,38 @@ public static class JoinMemory
         Save();
     }
 
+    private static float _retryAt = -1f;
+
+    /// <summary>Повторить вход тем же способом через несколько секунд (прежнее соединение должно успеть закрыться).</summary>
+    public static void RetryIn(float seconds) => _retryAt = UnityEngine.Time.realtimeSinceStartup + seconds;
+
+    /// <summary>Раз в кадр (меню и игра): пора повторить вход.</summary>
+    internal static void RetryFrame()
+    {
+        if (_retryAt < 0f || UnityEngine.Time.realtimeSinceStartup < _retryAt) return;
+        _retryAt = -1f;
+        if (Sim.LockstepClient.CurrentState != Sim.LockstepClient.State.Off)
+        {
+            Sim.TestAutomation.Note("join: retry skipped, state=" + Sim.LockstepClient.CurrentState);
+            return;
+        }
+        bool again = Reconnect.TryAgain();
+        Sim.TestAutomation.Note("join: retry, same way=" + again);
+        if (!again) RequestRejoinNow();
+    }
+
+    /// <summary>Переподключиться сейчас тем же способом (как после перезапуска), если окна подключения нет.</summary>
+    public static void RequestRejoinNow()
+    {
+        Set("rejoin", "1");
+        Save();
+        if (Current.ProgramState == ProgramState.Entry) EntryFrame();
+    }
+
     /// <summary>Раз в кадр в главном меню: была просьба переподключиться — открыть окно подключения и начать.</summary>
     internal static void EntryFrame()
     {
+        RetryFrame();
         if (Get("rejoin") != "1" || LongEventHandler.AnyEventNowOrWaiting) return;
         Set("rejoin", "");
         Save();

@@ -334,7 +334,7 @@ public static class LockstepClient
         {
             // Окно, которое в одиночной игре останавливает время (торговля, выбор в письме, меню),
             // в сессии просит паузу у сервера — для всех; закрылось — возвращаем прежнюю скорость.
-            bool forcePaused = tickManager.ForcePaused;
+            bool forcePaused = SessionForcePaused(tickManager);
             if (forcePaused && !forcePauseActive)
             {
                 forcePauseActive = true;
@@ -368,6 +368,8 @@ public static class LockstepClient
         {
             case WelcomeMessage welcome:
                 PlayerId = welcome.PlayerId;
+                // Вошли: записанные настройки хоста больше не «только что записанные» (см. Dialog_SessionConfigs.OnReject).
+                if (RWMLWC.Client.Net.JoinMemory.ConfigsWritten.Count > 0) RWMLWC.Client.Net.JoinMemory.ConfigsWritten = new HashSet<string>();
                 MapAccess.NotePlayer(welcome.PlayerId);
                 tickUpTo = welcome.ServerTick;
                 sessionSeed = welcome.SessionSeed;
@@ -407,7 +409,7 @@ public static class LockstepClient
                     Find.WindowStack.Add(new RWMLWC.Client.Net.Dialog_SessionModList(reject.ModIds));
                 // Моды те же, настройки другие: предложить записать настройки хозяина (или войти без этого).
                 if (reject.Reason == RejectReason.ModConfigMismatch && reject.ModConfigs.Length > 0)
-                    Find.WindowStack.Add(new RWMLWC.Client.Net.Dialog_SessionConfigs(RWMLWC.Shared.ModConfigPack.Unpack(reject.ModConfigs)));
+                    RWMLWC.Client.Net.Dialog_SessionConfigs.OnReject(RWMLWC.Shared.ModConfigPack.Unpack(reject.ModConfigs));
                 break;
 
             case TickMessage tick:
@@ -1153,6 +1155,31 @@ public static class LockstepClient
 
     /// <summary>Пароль для следующего подключения (v6, T-068); задают окна подключения и хост сессии.</summary>
     public static string ConnectPassword = "";
+
+    /// <summary>
+    /// Окна, которые ставят игру на паузу только у самого игрока: меню по Esc, настройки, настройки модов, клавиши.
+    /// В сессии они паузу у всех не просят — мир идёт дальше (как в RimWorld Multiplayer).
+    /// </summary>
+    private static bool IsLocalPauseWindow(Window w) =>
+        w is MainTabWindow_Menu || w is Dialog_Options || w is Dialog_ModSettings || w is Dialog_KeyBindings
+        || w is RWMLWC.Client.SessionView.ModWindow || w.GetType().Name == "Window_Analyzer";
+
+    /// <summary>
+    /// Как <c>TickManager.ForcePaused</c>, но окна только для себя (<see cref="IsLocalPauseWindow"/>) не считаются:
+    /// раньше Esc у одного игрока ставил общую паузу.
+    /// </summary>
+    private static bool SessionForcePaused(TickManager tickManager)
+    {
+        if (!tickManager.ForcePaused) return false;
+        WindowStack? stack = Find.WindowStack;
+        if (stack == null || !stack.WindowsForcePause) return true; // пауза не из-за окон (долгое событие, выбор клетки, гравикорабль)
+        bool otherReason = LongEventHandler.ForcePause || Find.TilePicker.Active || WorldComponent_GravshipController.CutsceneInProgress
+            || (Find.GravshipController?.LandingAreaConfirmationInProgress ?? false) || MapGenerator.debugMode;
+        if (otherReason) return true;
+        foreach (Window w in stack.Windows)
+            if (w.forcePause && !IsLocalPauseWindow(w)) return true;
+        return false;
+    }
 
     /// <summary>Игрок выбрал «войти без обновления настроек»: следующие подключения не сверяют настройки модов.</summary>
     public static bool AcceptConfigDiffOnce;

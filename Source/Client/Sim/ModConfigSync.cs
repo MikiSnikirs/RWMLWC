@@ -43,8 +43,10 @@ public static class ModConfigSync
         try
         {
             var files = new List<(string, byte[]?)>();
+            HashSet<string> ignored = RWMLWC.Client.Net.JoinMemory.ConfigIgnored;
             foreach (string name in SettingsFileNames().Distinct().OrderBy(n => n, StringComparer.Ordinal))
             {
+                if (ignored.Contains(name)) continue; // мод переписывает их сам при запуске — не сверяем
                 string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
                 if (!File.Exists(path)) { files.Add((name, null)); continue; }
                 if (new FileInfo(path).Length > MaxFileBytes) continue; // огромный файл не сравниваем
