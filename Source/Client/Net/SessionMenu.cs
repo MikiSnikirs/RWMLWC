@@ -70,7 +70,11 @@ internal static class Patch_OptionListing_SessionMenu
     {
         if (optList == null || !optList.Exists(o => o.label == "Options".Translate())) return;
         SteamInvite.Init();
-        if (Current.ProgramState == ProgramState.Entry) NetworkGameMenu.EntryFrame();
+        if (Current.ProgramState == ProgramState.Entry)
+        {
+            NetworkGameMenu.EntryFrame();
+            JoinMemory.EntryFrame();
+        }
         SessionMenu.AddOptions(optList);
     }
 }

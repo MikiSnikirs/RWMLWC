@@ -313,6 +313,11 @@ public sealed class Session
             return;
         }
         if (data == null) return;
+        if (data.ModListHash is ulong modHash)
+        {
+            _modListHash = modHash;
+            _modIds = data.ModIds is { Count: > 0 } ids ? new List<string>(ids) : null;
+        }
         foreach (SessionStateFile.PlayerRecord r in data.Players)
             _players.Add(new Player(r.Id, r.Name, OfflineConnection.Instance) { Color = r.Color });
         _nextPlayerId = Math.Max(data.NextPlayerId, _players.Count == 0 ? 1 : _players.Max(p => p.Id) + 1);
@@ -332,7 +337,7 @@ public sealed class Session
     private void SaveState()
     {
         if (_options.State == null) return;
-        var data = new SessionStateFile.Data { NextPlayerId = _nextPlayerId };
+        var data = new SessionStateFile.Data { NextPlayerId = _nextPlayerId, ModListHash = _modListHash, ModIds = _modIds };
         foreach (Player p in _players) data.Players.Add(new SessionStateFile.PlayerRecord { Id = p.Id, Name = p.Name, Color = p.Color });
         foreach (var (mapId, rights) in _maps)
         {
@@ -487,7 +492,15 @@ public sealed class Session
         else if (_gameVersion != null && hello.GameVersion != _gameVersion)
             (reason, reject) = (RejectReason.GameVersionMismatch, $"версия игры {hello.GameVersion}, в сессии {_gameVersion}");
         else if (_modListHash != null && hello.ModListHash != _modListHash)
-            (reason, reject) = (RejectReason.ModListMismatch, "список модов отличается от сессии");
+        {
+            reason = RejectReason.ModListMismatch;
+            reject = "список модов отличается от сессии";
+            if (_modIds != null && hello.ModIds.Count > 0)
+            {
+                string summary = ModListDiff.Compare(_modIds, hello.ModIds).Summary();
+                if (summary.Length > 0) reject += " (" + summary + ")";
+            }
+        }
 
         Player? existing = _players.FirstOrDefault(p => p.Name == hello.PlayerName);
         if (reject == null && existing != null && existing.Online)
@@ -498,7 +511,10 @@ public sealed class Session
         if (reject != null)
         {
             _log($"отказ {connection.Remote} ({hello.PlayerName}): {reject}");
-            connection.Send(new RejectMessage { Reason = reason, Detail = reject });
+            var rejectMessage = new RejectMessage { Reason = reason, Detail = reject };
+            // Список сессии — чтобы клиент мог поставить такой же и перезапустить игру.
+            if (reason == RejectReason.ModListMismatch && _modIds != null) rejectMessage.ModIds = _modIds;
+            connection.Send(rejectMessage);
             connection.Close("отказ: " + reject);
             return;
         }
@@ -517,7 +533,13 @@ public sealed class Session
         }
 
         _gameVersion ??= hello.GameVersion;
-        _modListHash ??= hello.ModListHash;
+        if (_modListHash == null)
+        {
+            _modListHash = hello.ModListHash;
+            _modIds = hello.ModIds.Count > 0 ? new List<string>(hello.ModIds) : null;
+            _log($"список модов сессии — от «{hello.PlayerName}»: модов {hello.ModIds.Count}");
+            SaveState();
+        }
 
         Player player;
         if (existing != null)
@@ -563,6 +585,23 @@ public sealed class Session
 
     private string? _gameVersion;
     private ulong? _modListHash;
+    // Список модов сессии (порядок загрузки); null — игрок с первым входом не прислал его (старый клиент).
+    private List<string>? _modIds;
+
+    /// <summary>Список модов сессии: моды и хеш; null — ещё не задан (задаёт первый вошедший).</summary>
+    public (ulong Hash, IReadOnlyList<string>? Ids)? ModList => _modListHash is ulong h ? (h, _modIds) : null;
+
+    /// <summary>
+    /// Забыть список модов сессии (команда сервера «mods reset»): его задаст следующий вошедший. Нужен, когда
+    /// моды сессии меняют намеренно. Игроков в сети это не трогает.
+    /// </summary>
+    public void ResetModList()
+    {
+        _modListHash = null;
+        _modIds = null;
+        SaveState();
+        _log("список модов сессии сброшен: его задаст следующий вошедший");
+    }
 
     private void Handle(Player player, Message m)
     {

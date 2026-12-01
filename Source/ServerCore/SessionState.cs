@@ -42,6 +42,11 @@ public sealed class SessionStateFile
         public int NextPlayerId { get; set; } = 1;
         public List<PlayerRecord> Players { get; set; } = new();
         public List<MapRecord> Maps { get; set; } = new();
+        /// <summary>Хеш списка модов сессии; null — не задан. Хранится, чтобы после перезапуска сервера список
+        /// задавал не случайный первый вошедший, а тот, с которым создан мир.</summary>
+        public ulong? ModListHash { get; set; }
+        /// <summary>Моды сессии в порядке загрузки (packageId в нижнем регистре).</summary>
+        public List<string>? ModIds { get; set; }
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

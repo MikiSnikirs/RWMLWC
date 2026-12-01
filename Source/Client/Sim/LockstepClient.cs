@@ -288,6 +288,7 @@ public static class LockstepClient
                 GameVersion = VersionControl.CurrentVersionStringWithRev,
                 PlayerName = playerName,
                 ModListHash = ModListHash(),
+                ModIds = ModIds(), // v10: сервер запоминает список сессии и отдаёт его при несовпадении
                 // Версия локальной копии сейва (контракт v2): мир и тик, на котором стоит игра.
                 SaveWorldId = Current.Game != null ? unchecked((uint)Find.World.info.persistentRandomValue) : 0UL,
                 SaveTick = tickManager != null ? tickManager.TicksGame : 0,
@@ -399,6 +400,9 @@ public static class LockstepClient
                 LastRejectReason = reject.Reason;
                 TestAutomation.Note($"lockstep: REJECTED: {reject.Reason} {reject.Detail}");
                 Disconnect("сервер отказал");
+                // Моды не совпали, а сервер прислал свой список: предложить поставить его и перезапустить игру.
+                if (reject.Reason == RejectReason.ModListMismatch && reject.ModIds.Count > 0)
+                    Find.WindowStack.Add(new RWMLWC.Client.Net.Dialog_SessionModList(reject.ModIds));
                 break;
 
             case TickMessage tick:
@@ -1164,14 +1168,26 @@ public static class LockstepClient
     /// <summary>Истина, пока клиент сам ставит скорость, пришедшую от сервера.</summary>
     public static bool ApplyingServerSpeed => applyingServerSpeed;
 
+    /// <summary>
+    /// Включённые моды в порядке загрузки: packageId из About.xml в нижнем регистре. Без приставки «_steam»,
+    /// которую игра добавляет копии из Мастерской, когда тот же мод лежит и в папке Mods: у разных игроков
+    /// один и тот же мод может стоять из разных мест.
+    /// </summary>
+    public static List<string> ModIds()
+    {
+        var ids = new List<string>();
+        foreach (ModMetaData mod in ModsConfig.ActiveModsInLoadOrder)
+            ids.Add((mod.PackageIdPlayerFacing ?? "").ToLowerInvariant());
+        return ids;
+    }
+
     // Сервер только сравнивает это число между игроками. Порядок модов важен для игры, поэтому
     // хеш считается по списку включённых модов в порядке загрузки.
     private static ulong ModListHash()
     {
         Fnv64 hash = Fnv64.Create();
-        foreach (ModMetaData mod in ModsConfig.ActiveModsInLoadOrder)
+        foreach (string id in ModIds())
         {
-            string id = mod.PackageId ?? "";
             for (int i = 0; i < id.Length; i++)
             {
                 hash.Add((int)char.ToLowerInvariant(id[i]));
