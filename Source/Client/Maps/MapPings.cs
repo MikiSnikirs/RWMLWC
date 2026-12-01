@@ -31,7 +31,9 @@ public static class MapPings
     }
 
     private static readonly List<Ping> pings = new List<Ping>();
-    private static float lastSent = -100f;
+    // Свои отправленные отметки за последние 3 с: не больше MaxPingsPer3Seconds (сервер ограничивает так же).
+    private static readonly Queue<float> sentTimes = new Queue<float>();
+    private const int PerPlayer = RWMLWC.Shared.Protocol.ProtocolLimits.MaxPingsPer3Seconds;
 
     // Кольцо рисуется своей текстурой (создаётся при старте в главном потоке).
     private static readonly Texture2D ring = MakeRing(128, 0.78f);
@@ -84,10 +86,11 @@ public static class MapPings
     private static void PingAtMouse(Map map)
     {
         float now = Time.realtimeSinceStartup;
-        if (now - lastSent < 1f) return; // не чаще раза в секунду (сервер тоже ограничивает)
+        while (sentTimes.Count > 0 && now - sentTimes.Peek() >= 3f) sentTimes.Dequeue();
+        if (sentTimes.Count >= PerPlayer) return; // не больше трёх за 3 с (сервер ограничивает так же)
         Vector3 at = TestAt ?? UI.MouseMapPosition();
         if (!at.ToIntVec3().InBounds(map)) return;
-        lastSent = now;
+        sentTimes.Enqueue(now);
         LockstepClient.TrySend(new MapPingMessage { MapId = map.uniqueID, X = at.x, Z = at.z });
         Add(LockstepClient.PlayerId, map.uniqueID, at.x, at.z);
         TestAutomation.Note($"ping: sent map {map.uniqueID} at ({at.x:0.0}, {at.z:0.0})");
@@ -98,12 +101,12 @@ public static class MapPings
     internal static Vector3? TestAt;
 
     /// <summary>Тест (метка pingtest=1): отметить центр карты.</summary>
-    internal static void TestPing()
+    internal static void TestPing(float dx = 0f)
     {
         Map? map = Find.CurrentMap;
         if (map == null) return;
-        TestAt = map.Center.ToVector3Shifted();
-        lastSent = -100f;
+        TestAt = map.Center.ToVector3Shifted() + new Vector3(dx, 0f, 0f);
+        if (dx == 0f) sentTimes.Clear();
         PingAtMouse(map);
         TestAt = null;
     }
@@ -112,7 +115,7 @@ public static class MapPings
     internal static void Receive(MapPingMessage ping)
     {
         Add(ping.PlayerId, ping.MapId, ping.X, ping.Z);
-        TestAutomation.Note($"ping: from player {ping.PlayerId} map {ping.MapId} at ({ping.X:0.0}, {ping.Z:0.0})");
+        TestAutomation.Note($"ping: from player {ping.PlayerId} map {ping.MapId} at ({ping.X:0.0}, {ping.Z:0.0}), shown for this player: {pings.Count(p => p.PlayerId == ping.PlayerId)}");
         Map? map = Find.Maps?.FirstOrDefault(m => m.uniqueID == ping.MapId);
         if (map == null || Current.ProgramState != ProgramState.Playing) return;
         IntVec3 cell = new Vector3(ping.X, 0f, ping.Z).ToIntVec3();
@@ -122,7 +125,9 @@ public static class MapPings
 
     private static void Add(int playerId, int mapId, float x, float z)
     {
-        pings.RemoveAll(p => p.PlayerId == playerId); // у игрока одна отметка: новая заменяет старую
+        // У игрока на карте до трёх отметок одновременно: четвёртая убирает самую старую.
+        List<Ping> own = pings.Where(p => p.PlayerId == playerId).ToList();
+        if (own.Count >= PerPlayer) pings.Remove(own[0]);
         pings.Add(new Ping(playerId, mapId, new Vector3(x, 0f, z), Time.realtimeSinceStartup));
     }
 

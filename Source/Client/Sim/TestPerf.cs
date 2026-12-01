@@ -144,7 +144,7 @@ internal static class TestPerf
         if (LockstepClient.PlayerId == 1 && RWMLWC.Client.World.CaravanSelfTest.ArmKey("pingtest=1") && together - _lastPing >= 20f)
         {
             _lastPing = together;
-            RWMLWC.Client.Maps.MapPings.TestPing();
+            for (int i = 0; i < 3; i++) RWMLWC.Client.Maps.MapPings.TestPing(i * 6f);
         }
         // esctest=1: игрок 2 через 20 с открывает меню по Esc на 20 с — у игрока 1 игра не должна вставать.
         if (LockstepClient.PlayerId == 2 && RWMLWC.Client.World.CaravanSelfTest.ArmKey("esctest=1"))

@@ -18,7 +18,8 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
     private Vector2 _scroll;
     private bool _autoChecked;
 
-    public override Vector2 InitialSize => new Vector2(640f, 560f);
+    // Не выше экрана: при малом разрешении кнопки внизу иначе уходили за край (t113i, окно 960×540).
+    public override Vector2 InitialSize => new Vector2(Mathf.Min(640f, UI.screenWidth - 20f), Mathf.Min(560f, UI.screenHeight - 20f));
 
     /// <summary>
     /// Отказ сервера по настройкам. Файлы, которые мы уже записывали из настроек хоста и которые после перезапуска

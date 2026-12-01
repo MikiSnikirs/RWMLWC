@@ -1168,14 +1168,19 @@ public static class LockstepClient
     /// Как <c>TickManager.ForcePaused</c>, но окна только для себя (<see cref="IsLocalPauseWindow"/>) не считаются:
     /// раньше Esc у одного игрока ставил общую паузу.
     /// </summary>
-    private static bool SessionForcePaused(TickManager tickManager)
+    private static bool SessionForcePaused(TickManager tickManager) => tickManager.ForcePaused; // уже без окон «для себя» (Patch_TickManager_ForcePaused)
+
+    /// <summary>
+    /// Пауза по <c>TickManager.ForcePaused</c> в сессии: как в игре, но окна «для себя» (<see cref="IsLocalPauseWindow"/>)
+    /// паузы не ставят — ни у открывшего (игра под меню идёт), ни у остальных.
+    /// </summary>
+    internal static bool ForcePausedInSession()
     {
-        if (!tickManager.ForcePaused) return false;
+        if (LongEventHandler.ForcePause || Find.TilePicker.Active || WorldComponent_GravshipController.CutsceneInProgress
+            || (Find.GravshipController?.LandingAreaConfirmationInProgress ?? false) || MapGenerator.debugMode)
+            return true;
         WindowStack? stack = Find.WindowStack;
-        if (stack == null || !stack.WindowsForcePause) return true; // пауза не из-за окон (долгое событие, выбор клетки, гравикорабль)
-        bool otherReason = LongEventHandler.ForcePause || Find.TilePicker.Active || WorldComponent_GravshipController.CutsceneInProgress
-            || (Find.GravshipController?.LandingAreaConfirmationInProgress ?? false) || MapGenerator.debugMode;
-        if (otherReason) return true;
+        if (stack == null) return false;
         foreach (Window w in stack.Windows)
             if (w.forcePause && !IsLocalPauseWindow(w)) return true;
         return false;

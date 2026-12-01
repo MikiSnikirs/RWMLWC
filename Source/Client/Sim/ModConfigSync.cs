@@ -46,7 +46,7 @@ public static class ModConfigSync
             HashSet<string> ignored = RWMLWC.Client.Net.JoinMemory.ConfigIgnored;
             foreach (string name in SettingsFileNames().Distinct().OrderBy(n => n, StringComparer.Ordinal))
             {
-                if (ignored.Contains(name)) continue; // мод переписывает их сам при запуске — не сверяем
+                if (ignored.Contains(name) || AlwaysIgnored(name)) continue; // мод переписывает их сам при запуске — не сверяем
                 string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
                 if (!File.Exists(path)) { files.Add((name, null)); continue; }
                 if (new FileInfo(path).Length > MaxFileBytes) continue; // огромный файл не сравниваем
@@ -61,6 +61,14 @@ public static class ModConfigSync
             return Array.Empty<byte>();
         }
     }
+
+    /// <summary>
+    /// Файлы, которые мод переписывает при каждом запуске по-своему у каждого игрока (у двух игроков они разные
+    /// всегда): ShowMeYourHands — t113c/t113j, свежая копия настроек c2 отличалась от c1 только этим файлом.
+    /// Его настройки — только отрисовка рук, на симуляцию не влияют.
+    /// </summary>
+    private static bool AlwaysIgnored(string fileName) =>
+        fileName.EndsWith("_ShowMeYourHandsMod.xml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Записать настройки хозяина (из отказа сервера): прежние файлы — в RWMLWC/config-backup, «нет файла» — удалить

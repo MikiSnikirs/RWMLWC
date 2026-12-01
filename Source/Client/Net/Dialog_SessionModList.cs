@@ -26,7 +26,8 @@ public class Dialog_SessionModList : RWMLWC.Client.SessionView.ModWindow
     private Vector2 _scroll;
     private bool _autoChecked;
 
-    public override Vector2 InitialSize => new Vector2(980f, 700f);
+    // Не шире и не выше экрана (кнопки внизу должны быть видны при любом разрешении).
+    public override Vector2 InitialSize => new Vector2(Mathf.Min(980f, UI.screenWidth - 20f), Mathf.Min(700f, UI.screenHeight - 20f));
 
     public Dialog_SessionModList(List<string> sessionModIds)
     {

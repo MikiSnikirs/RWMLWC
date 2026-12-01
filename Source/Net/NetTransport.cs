@@ -26,8 +26,14 @@ public interface IConnectionListener : IAsyncDisposable
 /// </summary>
 public static class NetTransport
 {
-    /// <summary>Сколько ждать QUIC, прежде чем пробовать TCP.</summary>
-    public static TimeSpan QuicAttempt = TimeSpan.FromSeconds(5);
+    /// <summary>Сколько ждать одну попытку QUIC.</summary>
+    public static TimeSpan QuicAttempt = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// Попыток QUIC перед TCP. Игроки видели: первая попытка входа не проходит (QUIC без ответа, затем TCP не успевает),
+    /// а сразу вторая проходит по QUIC мгновенно — поэтому QUIC пробуется дважды, прежде чем переходить на TCP.
+    /// </summary>
+    public static int QuicAttempts = 2;
 
     public static string Forced => (Environment.GetEnvironmentVariable("RWMLWC_TRANSPORT") ?? "").Trim().ToLowerInvariant();
 
@@ -38,15 +44,24 @@ public static class NetTransport
         {
             if (QuicTransport.IsSupported)
             {
-                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                attempt.CancelAfter(QuicAttempt);
-                try
+                for (int i = 1; i <= QuicAttempts; i++)
                 {
-                    return await QuicTransport.ConnectAsync(host, port, certThumbprintSha256, attempt.Token).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!ct.IsCancellationRequested && forced != "quic")
-                {
-                    log?.Invoke($"QUIC не соединился ({(attempt.IsCancellationRequested ? "нет ответа за " + QuicAttempt.TotalSeconds.ToString("0") + " с" : e.Message)}), пробую TCP");
+                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    attempt.CancelAfter(QuicAttempt);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    try
+                    {
+                        IConnection c = await QuicTransport.ConnectAsync(host, port, certThumbprintSha256, attempt.Token).ConfigureAwait(false);
+                        log?.Invoke($"QUIC: соединено за {sw.ElapsedMilliseconds} мс, попытка {i}");
+                        return c;
+                    }
+                    catch (Exception e) when (!ct.IsCancellationRequested && (forced != "quic" || i < QuicAttempts))
+                    {
+                        string why = attempt.IsCancellationRequested ? "нет ответа за " + QuicAttempt.TotalSeconds.ToString("0") + " с" : e.Message;
+                        log?.Invoke(i < QuicAttempts
+                            ? $"QUIC не соединился ({why}, {sw.ElapsedMilliseconds} мс), попытка {i} — пробую ещё раз"
+                            : $"QUIC не соединился ({why}, {sw.ElapsedMilliseconds} мс), попытка {i} — пробую TCP");
+                    }
                 }
             }
             else if (forced == "quic")

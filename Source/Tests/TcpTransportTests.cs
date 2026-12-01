@@ -109,7 +109,16 @@ public sealed class TcpTransportTests : IDisposable
         {
             Task<TcpClient> accepted = raw.AcceptTcpClientAsync();
             var started = DateTime.UtcNow;
-            await Assert.ThrowsAnyAsync<Exception>(() => TcpTransport.ConnectAsync("127.0.0.1", ((IPEndPoint)raw.LocalEndpoint).Port, _thumb).WaitAsync(Wait));
+            TimeSpan was = TcpTransport.HandshakeTimeout;
+            TcpTransport.HandshakeTimeout = TimeSpan.FromSeconds(8);
+            try
+            {
+                await Assert.ThrowsAnyAsync<Exception>(() => TcpTransport.ConnectAsync("127.0.0.1", ((IPEndPoint)raw.LocalEndpoint).Port, _thumb).WaitAsync(Wait));
+            }
+            finally
+            {
+                TcpTransport.HandshakeTimeout = was;
+            }
             Assert.InRange((DateTime.UtcNow - started).TotalSeconds, 5, 14);
             (await accepted).Dispose();
         }
