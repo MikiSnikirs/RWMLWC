@@ -87,7 +87,7 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
     private string _name;
     private bool _started;
 
-    public override Vector2 InitialSize => new Vector2(560f, 310f);
+    public override Vector2 InitialSize => new Vector2(560f, 370f);
     private string _password = "";
 
     /// <summary>Окно сразу в состоянии «подключаюсь» (подключение уже запущено — после создания мира).</summary>
@@ -106,12 +106,17 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
         absorbInputAroundWindow = true;
         // Код и имя прошлого подключения — чтобы не вводить их каждый раз.
         _code = JoinMemory.ServerCode;
+        _password = JoinMemory.ServerPassword;
         _name = JoinMemory.ServerName.Length > 0 ? JoinMemory.ServerName
             : SteamNet.Available ? Steamworks.SteamFriends.GetPersonaName() : "Игрок";
         try
         {
             string clip = GUIUtility.systemCopyBuffer;
-            if (ConnectionCode.TryParse(clip, out _, out _, out _)) _code = clip.Trim(); // код уже скопирован — подставим
+            if (ConnectionCode.TryParse(clip, out _, out _, out _) && clip.Trim() != _code)
+            {
+                _code = clip.Trim(); // код уже скопирован — подставим
+                _password = "";      // другой сервер: пароль прежнего не подходит
+            }
         }
         catch (Exception)
         {
@@ -131,7 +136,7 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
             || LockstepClient.CurrentState != LockstepClient.State.Off) return;
         _started = true;
         string code = _code.Trim(), name = _name.Trim(), password = _password;
-        JoinMemory.RememberServer(code, name);
+        JoinMemory.RememberServer(code, name, password);
         void Go()
         {
             LockstepClient.ConnectPassword = password;
@@ -175,6 +180,8 @@ public class Dialog_ServerJoin : RWMLWC.Client.SessionView.ModWindow
                 LockstepClient.State.Connecting => "Подключаюсь...",
                 _ => "Сервер ответил, загружаю мир...",
             });
+            if (st == LockstepClient.State.WaitingSnapshot || st == LockstepClient.State.Loading)
+                RWMLWC.Client.SessionView.SnapshotProgressBar.Draw(list.GetRect(48f));
             if (st == LockstepClient.State.Off && LockstepClient.LastRejectReason == RWMLWC.Shared.Protocol.RejectReason.NoWorld
                 && Current.ProgramState == ProgramState.Entry && valid)
             {
@@ -211,7 +218,7 @@ internal static class NetworkGameMenu
 
     internal static void JoinServerAfterLoad(string code, string name, string password, string host, int port, string thumb)
     {
-        JoinMemory.RememberServer(code, name);
+        JoinMemory.RememberServer(code, name, password);
         joinAfterLoad = () =>
         {
             void Go()

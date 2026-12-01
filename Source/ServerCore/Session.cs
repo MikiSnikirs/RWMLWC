@@ -246,6 +246,7 @@ public sealed class Session
         }
 
         BroadcastPlayersIfChanged();
+        CheckSnapshotSender();
         AnnouncePresence();
         TryResolveResync();
         UpdateSpeed();
@@ -318,6 +319,21 @@ public sealed class Session
             _modListHash = modHash;
             _modIds = data.ModIds is { Count: > 0 } ids ? new List<string>(ids) : null;
         }
+        _configOwner = data.ConfigOwner;
+        if (_configOwner != null)
+        {
+            try
+            {
+                byte[]? packed = _options.State?.LoadBlob(ConfigsFile);
+                _configs = packed != null ? ModConfigPack.Unpack(packed) : null;
+            }
+            catch (Exception e)
+            {
+                _log("ВНИМАНИЕ: настройки модов хозяина не прочитаны: " + e.Message);
+                _configs = null;
+            }
+            if (_configs == null) _configOwner = null;
+        }
         foreach (SessionStateFile.PlayerRecord r in data.Players)
             _players.Add(new Player(r.Id, r.Name, OfflineConnection.Instance) { Color = r.Color });
         _nextPlayerId = Math.Max(data.NextPlayerId, _players.Count == 0 ? 1 : _players.Max(p => p.Id) + 1);
@@ -337,7 +353,7 @@ public sealed class Session
     private void SaveState()
     {
         if (_options.State == null) return;
-        var data = new SessionStateFile.Data { NextPlayerId = _nextPlayerId, ModListHash = _modListHash, ModIds = _modIds };
+        var data = new SessionStateFile.Data { NextPlayerId = _nextPlayerId, ModListHash = _modListHash, ModIds = _modIds, ConfigOwner = _configOwner };
         foreach (Player p in _players) data.Players.Add(new SessionStateFile.PlayerRecord { Id = p.Id, Name = p.Name, Color = p.Color });
         foreach (var (mapId, rights) in _maps)
         {
@@ -476,6 +492,7 @@ public sealed class Session
     {
         string? reject = null;
         RejectReason reason = RejectReason.Other;
+        byte[]? configReject = null;
         Player? first = _players.FirstOrDefault();
         if (!ProtocolInfo.IsCompatible(hello.ProtocolVersion))
             (reason, reject) = (RejectReason.ProtocolMismatch, $"версия протокола клиента {hello.ProtocolVersion}, сервера {ProtocolInfo.ProtocolVersion}");
@@ -501,6 +518,12 @@ public sealed class Session
                 if (summary.Length > 0) reject += " (" + summary + ")";
             }
         }
+        else if (!hello.AcceptConfigDiff && ConfigDiffFor(hello) is { Count: > 0 } configDiff)
+        {
+            reason = RejectReason.ModConfigMismatch;
+            reject = $"моды и порядок совпадают, но настройки модов отличаются от настроек хозяина ({configDiff.Count})";
+            configReject = ModConfigPack.Pack(configDiff);
+        }
 
         Player? existing = _players.FirstOrDefault(p => p.Name == hello.PlayerName);
         if (reject == null && existing != null && existing.Online)
@@ -514,6 +537,7 @@ public sealed class Session
             var rejectMessage = new RejectMessage { Reason = reason, Detail = reject };
             // Список сессии — чтобы клиент мог поставить такой же и перезапустить игру.
             if (reason == RejectReason.ModListMismatch && _modIds != null) rejectMessage.ModIds = _modIds;
+            if (configReject != null) rejectMessage.ModConfigs = configReject;
             connection.Send(rejectMessage);
             connection.Close("отказ: " + reject);
             return;
@@ -540,6 +564,7 @@ public sealed class Session
             _log($"список модов сессии — от «{hello.PlayerName}»: модов {hello.ModIds.Count}");
             SaveState();
         }
+        TakeOwnerConfigs(hello);
 
         Player player;
         if (existing != null)
@@ -588,6 +613,63 @@ public sealed class Session
     // Список модов сессии (порядок загрузки); null — игрок с первым входом не прислал его (старый клиент).
     private List<string>? _modIds;
 
+    // Настройки модов сессии: их хозяин (имя игрока, задавшего список модов) и его файлы. Хозяин при каждом входе
+    // обновляет их своими; остальные при разнице получают отказ с нужными файлами (v11).
+    private string? _configOwner;
+    private List<(string name, byte[]? content)>? _configs;
+    private const string ConfigsFile = "mod-configs.bin";
+
+    /// <summary>Хозяин настроек модов сессии; null — не задан.</summary>
+    public string? ConfigOwner => _configOwner;
+
+    private List<(string name, byte[]? content)>? ConfigDiffFor(HelloMessage hello)
+    {
+        if (_configs == null || _configOwner == null || hello.PlayerName.Trim() == _configOwner || hello.ModConfigs.Length == 0) return null;
+        try
+        {
+            return ModConfigPack.Diff(_configs, ModConfigPack.Unpack(hello.ModConfigs));
+        }
+        catch (Exception e)
+        {
+            _log($"настройки модов от «{hello.PlayerName}» не разобраны: {e.Message}");
+            return null;
+        }
+    }
+
+    // Первый вошедший (тот, кто задал список модов) становится хозяином настроек; хозяин при входе обновляет их.
+    private void TakeOwnerConfigs(HelloMessage hello)
+    {
+        if (hello.ModConfigs.Length == 0) return;
+        string name = hello.PlayerName.Trim();
+        if (_configOwner != null && _configOwner != name) return;
+        try
+        {
+            _configs = ModConfigPack.Unpack(hello.ModConfigs);
+        }
+        catch (Exception e)
+        {
+            _log($"настройки модов от «{name}» не разобраны: {e.Message}");
+            return;
+        }
+        bool first = _configOwner == null;
+        _configOwner = name;
+        SaveConfigs(hello.ModConfigs);
+        SaveState();
+        _log(first ? $"настройки модов сессии — от «{name}»: файлов {_configs.Count}" : $"настройки модов хозяина «{name}» обновлены: файлов {_configs.Count}");
+    }
+
+    private void SaveConfigs(byte[]? packed = null)
+    {
+        try
+        {
+            _options.State?.SaveBlob(ConfigsFile, packed);
+        }
+        catch (Exception e)
+        {
+            _log("ВНИМАНИЕ: настройки модов хозяина не сохранены: " + e.Message);
+        }
+    }
+
     /// <summary>Список модов сессии: моды и хеш; null — ещё не задан (задаёт первый вошедший).</summary>
     public (ulong Hash, IReadOnlyList<string>? Ids)? ModList => _modListHash is ulong h ? (h, _modIds) : null;
 
@@ -599,6 +681,9 @@ public sealed class Session
     {
         _modListHash = null;
         _modIds = null;
+        _configOwner = null;
+        _configs = null;
+        SaveConfigs();
         SaveState();
         _log("список модов сессии сброшен: его задаст следующий вошедший");
     }
@@ -709,6 +794,12 @@ public sealed class Session
                         if (other != player && other.Online) other.Connection.Send(chunk);
                 if (chunk.MapId == ProtocolIds.WorldMapId && _options.Store != null)
                     CollectWorldSnapshot(player, chunk);
+                if (_snapshotRound is { } round && player.Id == round.Sender && chunk.MapId == ProtocolIds.WorldMapId
+                    && chunk.SnapshotId == WorldSnapshotOrder.SnapshotId(round.Seq))
+                {
+                    round.Got.Add(chunk.ChunkIndex);
+                    if (round.Got.Count >= chunk.ChunkCount) _snapshotRound = null; // дослан целиком
+                }
                 break;
 
             default:
@@ -1107,7 +1198,54 @@ public sealed class Session
             Payload = WorldSnapshotOrder.Encode(sender),
         });
         _log($"общий снимок #{seq} ({why}): отдаёт {(sender == ServerPlayerId ? "сервер" : "игрок " + sender)}");
+        _snapshotRound = sender == ServerPlayerId ? null : new SnapshotRound { Seq = seq, Sender = sender };
         if (sender == ServerPlayerId && requester != null) ServeStoredWorld(requester, seq);
+    }
+
+    /// <summary>Общий снимок, который ещё досылается: кто отдаёт и какие куски уже прошли через сервер.</summary>
+    private sealed class SnapshotRound
+    {
+        public long Seq;
+        public int Sender;
+        public readonly HashSet<int> Got = new();
+    }
+
+    private SnapshotRound? _snapshotRound;
+
+    /// <summary>
+    /// Отдающий мир ушёл, не дослав снимок: иначе все, кто ждёт его, ждали бы вечно. Мир отдаёт другой игрок с миром
+    /// (он стоит в той же точке общего порядка — снимок тот же), иначе копия сервера на этом тике, иначе ждущие без
+    /// мира получают отказ «подключитесь снова».
+    /// </summary>
+    private void CheckSnapshotSender()
+    {
+        if (_snapshotRound is not { } round) return;
+        Player? sender = _players.FirstOrDefault(p => p.Id == round.Sender);
+        if (sender != null && sender.Online) return;
+        int id = WorldSnapshotOrder.SnapshotId(round.Seq);
+        int next = ChooseWorldSender(sender);
+        if (next != ServerPlayerId && _players.FirstOrDefault(p => p.Id == next) is { } nextPlayer)
+        {
+            round.Sender = next;
+            round.Got.Clear();
+            nextPlayer.Connection.Send(new NoticeMessage { Code = NoticeCode.SnapshotTakeOver, Text = id.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            _log($"общий снимок #{round.Seq}: игрок {round.Sender} ушёл — мир отдаёт игрок {next}");
+            return;
+        }
+        _snapshotRound = null;
+        if (CanServeStoredWorld(out string whyNot))
+        {
+            _log($"общий снимок #{round.Seq}: отдающий ушёл — мир отдаёт сервер (копия на тике {TickUpTo})");
+            foreach (Player p in _players.Where(p => p.Online).ToList()) ServeStoredWorld(p, round.Seq);
+            return;
+        }
+        _log($"общий снимок #{round.Seq}: отдающий ушёл, мир некому отдать ({whyNot}) — ждущим без мира отказ");
+        foreach (Player p in _players.Where(p => p.Online && !p.HasWorld).ToList())
+        {
+            const string text = "игрок, который отдавал мир, вышел, а другого источника мира нет — подключитесь снова";
+            p.Connection.Send(new RejectMessage { Reason = RejectReason.Other, Detail = text });
+            p.Connection.Close("отказ: " + text);
+        }
     }
 
     // Номера снимков автосохранения: их куски не пересылаются игрокам. Держим последние несколько.

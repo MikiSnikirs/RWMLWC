@@ -41,7 +41,7 @@ public static class SteamJoin
     /// <summary>Начать вход в сессию хоста. Вызывать из главного потока, в загруженной игре.</summary>
     public static void Start(ulong hostSteamId)
     {
-        JoinMemory.RememberSteam(hostSteamId);
+        JoinMemory.RememberSteam(hostSteamId, LockstepClient.ConnectPassword);
         string name = SteamNet.Available ? SteamFriends.GetPersonaName() : "player";
         LockstepClient.Connect(ConnectAsync(hostSteamId), "steam friend", name); // без SteamID: описание попадает в журналы
     }
@@ -91,11 +91,12 @@ public class Dialog_SteamJoin : RWMLWC.Client.SessionView.ModWindow
     private string _input = "";
     private bool _started;
 
-    public override Vector2 InitialSize => new Vector2(520f, 270f);
+    public override Vector2 InitialSize => new Vector2(520f, 330f);
     private string _password = "";
 
-    public Dialog_SteamJoin(ulong hostSteamId = 0, bool autoStart = false)
+    public Dialog_SteamJoin(ulong hostSteamId = 0, bool autoStart = false, string password = "")
     {
+        _password = password;
         doCloseX = true;
         closeOnClickedOutside = false;
         absorbInputAroundWindow = true;
@@ -107,9 +108,10 @@ public class Dialog_SteamJoin : RWMLWC.Client.SessionView.ModWindow
             _started = true;
             // Как у кнопки: пароль прошлого сервера не уходит хосту-другу, «Переподключиться» ведёт к этому другу.
             ulong host = hostSteamId;
+            string pass = password;
             void Go()
             {
-                LockstepClient.ConnectPassword = "";
+                LockstepClient.ConnectPassword = pass;
                 SteamJoin.Start(host);
             }
             Reconnect.Remember("другу (Steam)", Go);
@@ -165,6 +167,8 @@ public class Dialog_SteamJoin : RWMLWC.Client.SessionView.ModWindow
                 _ => SteamJoin.Status,
             };
             list.Label(line);
+            if (st == LockstepClient.State.WaitingSnapshot || st == LockstepClient.State.Loading)
+                RWMLWC.Client.SessionView.SnapshotProgressBar.Draw(list.GetRect(48f));
             if (st == LockstepClient.State.Off && list.ButtonText("Ещё раз")) _started = false;
         }
         list.End();
