@@ -257,7 +257,8 @@ internal static class GizmoScanTest
 
     public static void Frame()
     {
-        if (!Armed || !built || LockstepClient.PlayerId != 1 || !LockstepClient.InSession || stage == Stage.Done || ReplayPlayer.Active) return;
+        if (!Armed || !built || LockstepClient.PlayerId != 1 || !LockstepClient.InSession || ReplayPlayer.Active) return;
+        if (stage == Stage.Done) { MenuFrame(); return; }
         int online = RWMLWC.Client.Maps.PlayerPresence.Component?.OnlinePlayers().Count() ?? 1;
         if (online < 2) return;
         float now = Time.realtimeSinceStartup;
@@ -455,6 +456,84 @@ internal static class GizmoScanTest
             ? ChangeText(owner, before, mapBefore, worldBefore) : "";
         if (change != "") localChanges++;
         TestAutomation.Note($"gizmoscan: after {p.owner} [{p.key}] {what}{(change != "" ? " LOCAL-CHANGE " + change : "")}");
+    }
+
+    // ---------- фаза 2: правый щелчок колонистом по объектам (меню приказов, gizmoscan_menus=1) ----------
+
+    private static int menuIdx = -1, menuClicks, menuChosen;
+    private static float menuAt, menuStart = -1f;
+    private static bool menuSent;
+
+    private static float MenuLimit
+    {
+        get
+        {
+            try
+            {
+                string arm = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "arm-determinism-run.txt");
+                foreach (string raw in File.ReadAllLines(arm))
+                {
+                    string line = raw.Trim();
+                    if (line.StartsWith("menulimit=", StringComparison.Ordinal) && float.TryParse(line.Substring(10), out float v)) return v;
+                }
+            }
+            catch (Exception) { }
+            return 240f;
+        }
+    }
+
+    /// <summary>Как игрок: выделен колонист, правый щелчок по объекту — команда (меню открывается у автора), первая строка.</summary>
+    private static void MenuFrame()
+    {
+        if (!RWMLWC.Client.World.CaravanSelfTest.ArmKey("gizmoscan_menus=1")) return;
+        float now = Time.realtimeSinceStartup;
+        if (menuStart < 0f)
+        {
+            menuStart = now;
+            try
+            {
+                foreach (string raw in File.ReadAllLines(Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "arm-determinism-run.txt")))
+                    if (raw.Trim().StartsWith("menufrom=", StringComparison.Ordinal) && int.TryParse(raw.Trim().Substring(9), out int from)) menuIdx = from - 1;
+            }
+            catch (Exception) { }
+            TestAutomation.Note($"gizmoscan: menus phase start from object {menuIdx + 1}");
+        }
+        if (now - menuStart > MenuLimit || menuIdx >= scanIds.Count)
+        {
+            if (menuIdx != int.MaxValue)
+            {
+                CloseStrays();
+                TestAutomation.Note($"gizmoscan: menus done: right clicks {menuClicks}, options chosen {menuChosen}, objects {Math.Min(menuIdx, scanIds.Count)}/{scanIds.Count}");
+                menuIdx = int.MaxValue;
+            }
+            return;
+        }
+        if (menuSent)
+        {
+            if (now - menuAt < 0.4f) return;
+            if (VirtualUi.TestChooseFirstOption(Map)) menuChosen++;
+            menuSent = false;
+            menuAt = now;
+            return;
+        }
+        if (now - menuAt < 0.25f) return;
+        string strays = CloseStrays();
+        if (strays != "") TestAutomation.Note("gizmoscan: closed late windows:" + strays);
+        Pawn? colonist = Map.mapPawns.FreeColonistsSpawned.OrderBy(p => p.thingIDNumber).FirstOrDefault(p => !p.Drafted && !p.Downed);
+        if (colonist == null) { menuIdx = scanIds.Count; return; }
+        Thing? t = null;
+        while (t == null && ++menuIdx < scanIds.Count)
+        {
+            Thing? c = ValueCodec.FindThingAnywhere(scanIds[menuIdx]);
+            if (c != null && c.Spawned && c.Map == Map && c != colonist && !(c is Pawn)) t = c;
+        }
+        if (t == null) return;
+        Find.Selector.ClearSelection();
+        Find.Selector.Select(colonist, playSound: false, forceDesignatorDeselect: false);
+        MapClickCommands.Send(Map, t.DrawPos);
+        menuClicks++;
+        menuSent = true;
+        menuAt = now;
     }
 
     private static void Finish(string why)
