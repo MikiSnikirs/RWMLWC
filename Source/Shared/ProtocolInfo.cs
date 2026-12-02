@@ -22,7 +22,8 @@ public static class ProtocolInfo
     /// &lt;c&gt;Notice SnapshotTakeOver&lt;/c&gt;; отметка точки на карте &lt;c&gt;MapPing&lt;/c&gt;.
     /// </summary>
     /// 12 — &lt;c&gt;SpeedRequest.Explicit&lt;/c&gt;: скорость, выбранную игроком, сервер ставит всем (раньше — наименьшая из выбранных).
-    public const int ProtocolVersion = 12;
+    /// 13 — &lt;c&gt;PlayerInfo.BehindMs&lt;/c&gt; и &lt;c&gt;PlayerInfo.HoldsClock&lt;/c&gt;: кто отстаёт и кого ждут часы; &lt;c&gt;Notice Kicked&lt;/c&gt;.
+    public const int ProtocolVersion = 13;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

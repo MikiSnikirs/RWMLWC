@@ -51,6 +51,7 @@ public static class SteamNet
             // «Timeout; remote problem. Rx age server 14.0s» — хост молчал, пока загружал общий снимок.
             SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected, TimeoutConnectedMs);
             SteamNetworkingUtils.InitRelayNetworkAccess();
+            Verse.Log.Message("[RWMLWC] Steam: прямые соединения (ICE) = " + IceSetting());
             _pollThread = new Thread(PollLoop) { IsBackground = true, Name = "RWMLWC Steam poll" };
             _pollThread.Start();
         }
@@ -221,6 +222,81 @@ public static class SteamNet
     {
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin, bytesPerSecond, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax, bytesPerSecond, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
+    }
+
+    /// <summary>Только для проверок: имитация плохой сети внутри Steam (потери, задержка, разброс) — глобально.</summary>
+    internal static void SetFakeNetwork(float lossPct, int lagMs, float jitterAvgMs)
+    {
+        SetGlobalFloat(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakePacketLoss_Send, lossPct);
+        SetGlobalFloat(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakePacketLoss_Recv, lossPct);
+        SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakePacketLag_Send, lagMs);
+        SetGlobalFloat(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakePacketJitter_Send_Avg, jitterAvgMs);
+    }
+
+    /// <summary>Только для проверок: узкий канал (ведро токенов Steam на отправку всего процесса), байт/с; 0 — нет.</summary>
+    internal static void SetFakeRateLimit(int bytesPerSecond)
+    {
+        SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakeRateLimit_Send_Rate, bytesPerSecond);
+        SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_FakeRateLimit_Send_Burst, 32 * 1024);
+    }
+
+    private static void SetGlobalFloat(ESteamNetworkingConfigValue key, float value)
+    {
+        nint p = Marshal.AllocHGlobal(sizeof(float));
+        try
+        {
+            Marshal.Copy(new[] { value }, 0, p, 1);
+            if (!SteamNetworkingUtils.SetConfigValue(key, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Global, 0, ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Float, p))
+                Verse.Log.Warning($"[RWMLWC] Steam: не удалось задать {key} = {value}");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+        }
+    }
+
+    /// <summary>
+    /// Маршрут соединения для журнала: подробный статус Steam без IP-адресов и SteamID (журнал уходит в отчёты об ошибке).
+    /// </summary>
+    internal static string RouteSummary(HSteamNetConnection h)
+    {
+        try
+        {
+            if (SteamNetworkingSockets.GetDetailedConnectionStatus(h, out string text, 4096) < 0) return "нет статуса";
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b", "<ip>");
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\[[0-9a-fA-F:]{6,}\](:\d+)?", "<ip>");
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\d{15,20}", "<id>");
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"steamid:\S+", "steamid:<id>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            text = text.Replace("\r", "").Replace("\n", " | ");
+            int cut = text.IndexOf("Lifetime stats", StringComparison.Ordinal);
+            return cut > 0 ? text.Substring(0, cut) : text;
+        }
+        catch (Exception e)
+        {
+            return "статус не прочитан: " + e.Message;
+        }
+    }
+
+    /// <summary>Значение P2P_Transport_ICE_Enable (прямые соединения в обход релеев Valve) для журнала.</summary>
+    internal static string IceSetting()
+    {
+        nint p = Marshal.AllocHGlobal(sizeof(int));
+        try
+        {
+            ulong size = sizeof(int);
+            ESteamNetworkingGetConfigValueResult r = SteamNetworkingUtils.GetConfigValue(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_P2P_Transport_ICE_Enable,
+                ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Global, 0, out ESteamNetworkingConfigDataType _, p, ref size);
+            int v = Marshal.ReadInt32(p);
+            return $"{v} ({r}; -1 — как в настройках Steam игрока, 0 — только релеи, 2 — локальная сеть, 4 — интернет)";
+        }
+        catch (Exception e)
+        {
+            return "не прочитано: " + e.Message;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+        }
     }
 
     private static void SetGlobalInt(ESteamNetworkingConfigValue key, int value) =>

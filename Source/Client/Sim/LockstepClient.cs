@@ -353,6 +353,11 @@ public static class LockstepClient
             return false;
         }
 
+        if (snapshotSentNote is { } sentNote)
+        {
+            snapshotSentNote = null;
+            TestAutomation.Note(sentNote);
+        }
         if (state == State.Loading && gameLoadedPending && tickManager != null)
         {
             FinishSnapshotLoad(tickManager);
@@ -694,6 +699,11 @@ public static class LockstepClient
         DesyncHashTick = hashTick.Success && int.TryParse(hashTick.Groups[1].Value, out int ht) ? ht : -1;
         LastDesyncAt = UnityEngine.Time.realtimeSinceStartup;
         TestAutomation.Note("lockstep: desync reported, the server orders a common snapshot");
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("dropbase=1") && PlayerId == 2)
+        {
+            TestAutomation.Note("test: dropbase=1 — base snapshot forgotten");
+            ClearBase(); // проверка: разница без основы → переподключение за целым миром
+        }
         // Отчёт с разбором хеша до перезагрузки: по отчётам двух игроков видно, какая часть разошлась.
         RWMLWC.Client.SessionView.BugReport.OnDesync(Find.TickManager?.TicksGame ?? 0);
         RWMLWC.Client.World.CaravanSelfTest.OnDesyncNotice();
@@ -784,8 +794,21 @@ public static class LockstepClient
         {
             return;
         }
+        if (!PerMapSim.Split)
+        {
+            // v13: снимок сжимается и шлётся в фоне (разница с общей основой, если сервер её назвал); сами сразу грузимся.
+            byte[] raw = GameSnapshot.TakeRaw(out GameSnapshot.Stats rawStats);
+            int tick = tickManager.TicksGame;
+            SendSnapshotInBackground(expectedSnapshotId, raw, tick, WorldSnapshotOrder.BaseSnapshotId(request.Payload),
+                $"snapshot for player {request.PlayerId} at tick {tick}: save={rawStats.saveMs} ms, raw={raw.Length} bytes");
+            SetBase(expectedSnapshotId, raw);
+            state = State.Loading;
+            gameLoadedPending = false;
+            RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.ApplyRaw(raw));
+            return;
+        }
+        ClearBase();
         byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
-        if (PerMapSim.Split)
         {
             // Сборка: ждём сейвы владельцев в сети (Frame → ComposeTick), потом шлём и загружаем.
             compose = new Composition
@@ -803,13 +826,6 @@ public static class LockstepClient
             ComposeTick();
             return;
         }
-        int count = SendWorldChunks(expectedSnapshotId, packed, tickManager.TicksGame);
-        TestAutomation.Note($"lockstep: snapshot for player {request.PlayerId} at tick {tickManager.TicksGame}: {stats}, {count} chunks sent; reloading it here too");
-        // Отправитель загружает тот же снимок, что и остальные — под застывшим кадром (SyncCurtain).
-        // В режиме sleepremove каждый вырезает из снимка карты чужих колоний (T-056, 11.4б шаг 1).
-        state = State.Loading;
-        gameLoadedPending = false;
-        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(SplitColonies.StripForeignMaps(packed)));
     }
 
     /// <summary>
@@ -826,13 +842,13 @@ public static class LockstepClient
             TestAutomation.Note($"lockstep: take over snapshot {text}: not possible here (state={state}, expected={expectedSnapshotId})");
             return;
         }
-        byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
-        int count = SendWorldChunks(expectedSnapshotId, packed, tickManager.TicksGame);
-        TestAutomation.Note($"lockstep: took over snapshot {id} at tick {tickManager.TicksGame}: {stats}, {count} chunks sent; reloading it here too");
+        byte[] raw = GameSnapshot.TakeRaw(out GameSnapshot.Stats stats);
+        SendSnapshotInBackground(expectedSnapshotId, raw, tickManager.TicksGame, 0, $"took over snapshot {id} at tick {tickManager.TicksGame}: save={stats.saveMs} ms");
         Log.Message("[RWMLWC] игрок, отдававший мир, вышел — мир отдаём мы");
+        SetBase(expectedSnapshotId, raw);
         state = State.Loading;
         gameLoadedPending = false;
-        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(packed));
+        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.ApplyRaw(raw));
     }
 
     /// <summary>
@@ -848,14 +864,147 @@ public static class LockstepClient
     /// <summary>Куски мира на сервер (формат — байт <see cref="SnapshotFormat"/> и сжатый снимок). Возвращает число кусков.</summary>
     private static int SendWorldChunks(int snapshotId, byte[] packed, int tick)
     {
+        byte[] data = new byte[packed.Length + 1];
+        data[0] = SnapshotFormat;
+        Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
+        return SendWorldData(snapshotId, data, tick);
+    }
+
+    // ---------- v13: основа и разница снимков ----------
+
+    private const byte DeltaSnapshotFormat = 2;
+
+    /// <summary>Последний общий снимок, загруженный этим клиентом (как у всех): основа для разницы.</summary>
+    private static int baseSnapshotId;
+    private static byte[]? baseRaw;
+    private static ulong baseHash;
+
+    private static void SetBase(int id, byte[] raw)
+    {
+        baseSnapshotId = id;
+        baseRaw = raw;
+        baseHash = SnapshotDelta.Hash(raw);
+    }
+
+    private static void ClearBase()
+    {
+        baseSnapshotId = 0;
+        baseRaw = null;
+        baseHash = 0;
+    }
+
+    /// <summary>Итог фоновой отправки — в журнал из главного потока (Pump).</summary>
+    private static volatile string? snapshotSentNote;
+
+    /// <summary>
+    /// Сжать (Brotli 5) и отправить снимок в фоне: разницу с основой, если её назвал сервер и она есть у нас, иначе весь мир.
+    /// Раньше сжатие (уровень 1) шло в кадре; разница в ~10 раз меньше полного снимка (мир сборки: ~0,5 МиБ против 5,6–6,3).
+    /// </summary>
+    private static void SendSnapshotInBackground(int id, byte[] raw, int tick, int wantBase, string label)
+    {
+        int haveBase = baseSnapshotId;
+        byte[]? oldBase = baseRaw;
+        ulong oldHash = baseHash;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                byte[] data;
+                string kind;
+                if (wantBase > 0 && wantBase == haveBase && oldBase != null)
+                {
+                    byte[] packedDelta = GameSnapshot.Pack(SnapshotDelta.Make(oldBase, raw), 5);
+                    data = new byte[1 + 4 + 8 + 8 + packedDelta.Length];
+                    data[0] = DeltaSnapshotFormat;
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(1), wantBase);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(5), oldHash);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(13), SnapshotDelta.Hash(raw));
+                    Buffer.BlockCopy(packedDelta, 0, data, 21, packedDelta.Length);
+                    kind = $"delta vs {wantBase}";
+                }
+                else
+                {
+                    byte[] packed = GameSnapshot.Pack(raw, 5);
+                    data = new byte[packed.Length + 1];
+                    data[0] = SnapshotFormat;
+                    Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
+                    kind = wantBase > 0 ? $"full (base {wantBase} wanted, have {haveBase})" : "full";
+                }
+                long packMs = sw.ElapsedMilliseconds;
+                int count = SendWorldData(id, data, tick);
+                snapshotSentNote = $"lockstep: {label}, {kind}, {data.Length} bytes, pack={packMs} ms (background), {count} chunks sent";
+            }
+            catch (Exception ex)
+            {
+                snapshotSentNote = "lockstep: snapshot send FAILED: " + ex;
+            }
+        });
+    }
+
+    /// <summary>Снимок-разница: [2][int32 основа][uint64 хеш основы][uint64 хеш результата][Brotli разницы].</summary>
+    private static void LoadDeltaSnapshot(byte[] data)
+    {
+        if (data.Length < 22)
+        {
+            Disconnect("снимок-разница повреждён");
+            return;
+        }
+        int wantBase = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(1));
+        ulong wantHash = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(5));
+        ulong resultHash = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(13));
+        if (PerMapSim.Split || baseRaw == null || baseSnapshotId != wantBase || baseHash != wantHash)
+        {
+            TestAutomation.Note($"lockstep: delta snapshot {expectedSnapshotId} needs base {wantBase}, have {baseSnapshotId} — reconnecting for the whole world");
+            Disconnect("нет общего снимка для разницы — переподключение за целым миром");
+            return;
+        }
+        byte[] packed = new byte[data.Length - 21];
+        Buffer.BlockCopy(data, 21, packed, 0, packed.Length);
+        var sw = Stopwatch.StartNew();
+        byte[] raw;
+        try
+        {
+            raw = SnapshotDelta.Apply(baseRaw, GameSnapshot.Unpack(packed));
+        }
+        catch (Exception ex)
+        {
+            TestAutomation.Note("lockstep: delta snapshot apply FAILED: " + ex.Message);
+            Disconnect("снимок-разница не применился");
+            return;
+        }
+        if (SnapshotDelta.Hash(raw) != resultHash)
+        {
+            TestAutomation.Note("lockstep: delta snapshot result hash mismatch");
+            Disconnect("снимок-разница дал не тот мир");
+            return;
+        }
+        TestAutomation.Note($"lockstep: snapshot {expectedSnapshotId} received as delta vs {wantBase}, {data.Length} bytes, rebuilt {raw.Length} bytes in {sw.ElapsedMilliseconds} ms; loading");
+        SetBase(expectedSnapshotId, raw);
+        state = State.Loading;
+        gameLoadedPending = false;
+        bool inGame = Current.Game != null && Current.ProgramState == ProgramState.Playing;
+        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(inGame, curtainText, () =>
+        {
+            try
+            {
+                GameSnapshot.ApplyRaw(raw);
+            }
+            catch (Exception ex)
+            {
+                TestAutomation.Note("lockstep: snapshot load FAILED: " + ex);
+                Disconnect("снимок не загрузился");
+            }
+        });
+    }
+
+    private static int SendWorldData(int snapshotId, byte[] data, int tick)
+    {
         IConnection? conn = connection;
         if (conn == null)
         {
             return 0;
         }
-        byte[] data = new byte[packed.Length + 1];
-        data[0] = SnapshotFormat;
-        Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
         int count = (data.Length + SnapshotChunkPayload - 1) / SnapshotChunkPayload;
         for (int i = 0; i < count; i++)
         {
@@ -1076,6 +1225,11 @@ public static class LockstepClient
             offset += part.Length;
         }
         incomingSnapshots.Clear();
+        if (data.Length >= 2 && data[0] == DeltaSnapshotFormat)
+        {
+            LoadDeltaSnapshot(data);
+            return;
+        }
         if (data.Length < 2 || data[0] != SnapshotFormat)
         {
             TestAutomation.Note("lockstep: snapshot has unknown format " + (data.Length > 0 ? data[0].ToString() : "empty"));
@@ -1085,6 +1239,28 @@ public static class LockstepClient
         byte[] packed = new byte[data.Length - 1];
         Buffer.BlockCopy(data, 1, packed, 0, packed.Length);
         TestAutomation.Note($"lockstep: snapshot {expectedSnapshotId} received, {data.Length} bytes; loading");
+        if (!PerMapSim.Split)
+        {
+            byte[] fullRaw = GameSnapshot.Unpack(packed);
+            SetBase(expectedSnapshotId, fullRaw);
+            state = State.Loading;
+            gameLoadedPending = false;
+            bool inGameFull = Current.Game != null && Current.ProgramState == ProgramState.Playing;
+            RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(inGameFull, curtainText, () =>
+            {
+                try
+                {
+                    GameSnapshot.ApplyRaw(fullRaw);
+                }
+                catch (Exception ex)
+                {
+                    TestAutomation.Note("lockstep: snapshot load FAILED: " + ex);
+                    Disconnect("снимок не загрузился");
+                }
+            });
+            return;
+        }
+        ClearBase();
         state = State.Loading;
         gameLoadedPending = false;
         // Игрок, уже бывший в игре, видит застывший кадр; входящий из меню — обычный экран загрузки.
@@ -1114,6 +1290,7 @@ public static class LockstepClient
         holdClock.Restart();
         connection?.Send(new SnapshotAppliedMessage { SnapshotId = expectedSnapshotId, Tick = tickManager.TicksGame });
         TestAutomation.Note($"lockstep: snapshot loaded, tick {tickManager.TicksGame}, serverTick={tickUpTo}, perMapSim={PerMapSim.Enabled}");
+        RWMLWC.Client.SessionView.BugReport.SendDeferred(); // отчёт о расхождении — после перезагрузки, не вместо снимка
         // Скорость — та, что была в мире на момент снимка; на паузе остаёмся на паузе, пока кто-то её не снимет.
         // Но паузу, которую держало окно (принудительная пауза: «Разделить караван», торговля…), загрузка не
         // наследует: окна старой игры больше нет, а пауза осталась бы у всех, пока кто-то не снимет её руками

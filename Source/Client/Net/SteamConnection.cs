@@ -31,6 +31,9 @@ public sealed class SteamConnection : ConnectionBase
     private const int BulkInFlightBytes = 1024 * 1024;
 
     private readonly SendRateControl _rate = new();
+
+    /// <summary>Текущая скорость отправки, байт/с (для проверок и панели).</summary>
+    internal int SendRate => _rate.Rate;
     private bool _lanes;
 
     internal SteamConnection(HSteamNetConnection handle, string remote)
@@ -207,6 +210,11 @@ public sealed class SteamConnection : ConnectionBase
         {
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected:
                 _connected.TrySetResult();
+                // Маршрут (релеи Valve или напрямую) Steam выбирает в первые секунды — смотрим через 5 с.
+                _ = Task.Delay(5000).ContinueWith(_ =>
+                {
+                    if (IsOpen) Verse.Log.Message($"[RWMLWC] Steam {Remote}: маршрут — {SteamNet.RouteSummary(Handle)}");
+                });
                 break;
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
                 // Сначала забрать то, что успело прийти: перед закрытием сервер шлёт Reject с причиной отказа.

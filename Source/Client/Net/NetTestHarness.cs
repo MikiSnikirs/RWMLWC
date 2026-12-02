@@ -47,7 +47,21 @@ internal static class NetTestHarness
         try
         {
             SteamNet.Init(); // главный поток
-            Write($"мой SteamID: {SteamNet.MySteamId}");
+            Write("Steam ICE: " + SteamNet.IceSetting());
+            float loss = float.Parse(cfg.GetValueOrDefault("fakeloss", "0"), System.Globalization.CultureInfo.InvariantCulture);
+            int lag = int.Parse(cfg.GetValueOrDefault("fakelag", "0"));
+            float jitter = float.Parse(cfg.GetValueOrDefault("fakejitter", "0"), System.Globalization.CultureInfo.InvariantCulture);
+            int fakeRate = int.Parse(cfg.GetValueOrDefault("fakerate", "0"));
+            if (fakeRate > 0)
+            {
+                SteamNet.SetFakeRateLimit(fakeRate);
+                Write($"имитация узкого канала Steam: {fakeRate / 1024} КиБ/с на отправку (обе стороны пары в одном процессе)");
+            }
+            if (loss > 0 || lag > 0 || jitter > 0)
+            {
+                SteamNet.SetFakeNetwork(loss, lag, jitter);
+                Write($"имитация сети Steam: потери {loss}%, задержка {lag} мс, разброс {jitter} мс");
+            }
             switch (role)
             {
                 case "selftest": _ = Guard(SelfTestAsync); break;
@@ -105,6 +119,8 @@ internal static class NetTestHarness
             catch (ConnectionClosedException) { }
         });
         await RunChecksAsync(probeSide, "steam-only");
+        Write("steam-only: маршрут — " + SteamNet.RouteSummary(((SteamConnection)probeSide).Handle));
+        Write($"steam-only: скорость отправки теперь {((SteamConnection)probeSide).SendRate / 1048576.0:F2} МиБ/с, у эха {echoSide.SendRate / 1048576.0:F2} МиБ/с");
         probeSide.Close("замер окончен");
 
         // Замер 3: полный путь — Steam ↔ мост ↔ QUIC ↔ сервер-эхо.

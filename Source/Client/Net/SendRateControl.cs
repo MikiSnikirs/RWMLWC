@@ -13,10 +13,11 @@ namespace RWMLWC.Client.Net;
 internal sealed class SendRateControl
 {
     public const int StartBytes = 1024 * 1024;
-    public const int MinBytes = 256 * 1024;
-    public const int MaxBytes = 16 * 1024 * 1024;
 
     private const long IntervalMs = 500;
+
+    /// <summary>Только для проверок: RWMLWC_STEAM_FIXEDRATE=1 — без регулятора (1 МиБ/с, как раньше).</summary>
+    private static readonly bool Fixed = Environment.GetEnvironmentVariable("RWMLWC_STEAM_FIXEDRATE") == "1";
 
     private int _rate = StartBytes;
     private int _minPing = int.MaxValue;
@@ -46,6 +47,7 @@ internal sealed class SendRateControl
     public int Update(in SteamNetConnectionRealTimeStatus_t s, bool bulkWaiting, string remote)
     {
         if (s.m_nPing > 0 && s.m_nPing < _minPing) _minPing = s.m_nPing;
+        if (Fixed) return 0;
         long now = _clock.ElapsedMilliseconds;
         if (now - _lastMs < IntervalMs) return 0;
         _lastMs = now;
@@ -68,16 +70,6 @@ internal sealed class SendRateControl
         return _rate;
     }
 
-    /// <summary>Одно решение регулятора (отдельно — для юнит-проверок).</summary>
-    internal static int Next(int rate, float qualityLocal, float qualityRemote, int ping, int minPing)
-    {
-        // Качество: доля доставленных пакетов, -1 — ещё не измерено.
-        float q = Math.Min(qualityLocal < 0 ? 1f : qualityLocal, qualityRemote < 0 ? 1f : qualityRemote);
-        int basePing = minPing == int.MaxValue ? ping : minPing;
-        if (q < 0.95f || (ping > 0 && ping > basePing + 120))
-            return Math.Max(MinBytes, (int)(rate * 0.7));
-        if (q >= 0.98f && (ping <= 0 || ping <= basePing + 40))
-            return Math.Min(MaxBytes, (int)(rate * 1.25));
-        return rate;
-    }
+    internal static int Next(int rate, float qualityLocal, float qualityRemote, int ping, int minPing) =>
+        RWMLWC.Net.RateRegulator.Next(rate, qualityLocal, qualityRemote, ping, minPing);
 }

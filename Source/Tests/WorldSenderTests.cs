@@ -273,6 +273,70 @@ public sealed class WorldSenderTests : IDisposable
     }
 
     [Fact]
+    public void PlayersShowWhoHoldsTheClock()
+    {
+        Session s = NewSession(maxLead: 120);
+        C a = Join(s, "a", 10, withWorld: true);
+        C b = Join(s, "b", 10, withWorld: true);
+        a.Conn.Send(new SpeedRequestMessage { Speed = 3 });
+        b.Conn.Send(new SpeedRequestMessage { Speed = 3 });
+        s.Pump();
+        s.Advance(TimeSpan.FromSeconds(1));
+        a.Conn.Send(new TickAckMessage { Tick = Tick + 120 });
+        s.Pump();
+        for (int i = 0; i < 300; i++) s.Advance(TimeSpan.FromMilliseconds(10)); // 3 с: прошла рассылка состава
+        a.Drain();
+        PlayersMessage last = a.Got.OfType<PlayersMessage>().Last();
+        PlayerInfo pb = last.Players.Single(p => p.PlayerId == b.Id);
+        PlayerInfo pa = last.Players.Single(p => p.PlayerId == a.Id);
+        Assert.True(pb.HoldsClock);
+        Assert.False(pa.HoldsClock);
+        Assert.True(pb.BehindMs > pa.BehindMs);
+    }
+
+    [Fact]
+    public void TickMessagesAreSentAtMostEvery30Ms()
+    {
+        Session s = NewSession();
+        C a = Join(s, "a", 10, withWorld: true);
+        a.Conn.Send(new SpeedRequestMessage { Speed = 3 });
+        s.Pump();
+        a.Drain();
+        a.Got.Clear();
+        for (int i = 0; i < 100; i++) s.Advance(TimeSpan.FromMilliseconds(10)); // 1 с
+        a.Drain();
+        int ticks = a.Got.OfType<TickMessage>().Count();
+        Assert.InRange(ticks, 25, 40); // было 100 — по сообщению на каждый проход
+        int lastSent = a.Got.OfType<TickMessage>().Last().TickUpTo;
+        Assert.InRange(s.TickUpTo - lastSent, 0, 6); // клиент отстаёт от часов не больше чем на 30 мс при скорости 3 (180 тиков/с)
+    }
+
+    [Fact]
+    public void ResyncOrderNamesTheCommonBaseSnapshot()
+    {
+        Session s = NewSession();
+        C a = Join(s, "a", 40, withWorld: true);
+        C b = Join(s, "b", 20, withWorld: true);
+        a.Conn.Send(new SnapshotAppliedMessage { SnapshotId = 42, Tick = Tick });
+        b.Conn.Send(new SnapshotAppliedMessage { SnapshotId = 42, Tick = Tick });
+        s.Pump();
+        a.Conn.Send(new MapHashMessage { MapId = 0, Tick = Tick + 60, Total = 1 });
+        b.Conn.Send(new MapHashMessage { MapId = 0, Tick = Tick + 60, Total = 2 });
+        s.Pump();
+        s.Advance(TimeSpan.FromSeconds(3));
+        a.Drain();
+        CommandOrderedMessage order = a.Ordered(ProtocolIds.RequestWorldSnapshotKind).Single();
+        Assert.Equal(42, WorldSnapshotOrder.BaseSnapshotId(order.Payload));
+
+        // Входящему без мира — весь мир.
+        C c = Join(s, "c", 10, withWorld: false);
+        RequestWorld(s, c);
+        a.Drain();
+        CommandOrderedMessage join = a.Ordered(ProtocolIds.RequestWorldSnapshotKind).Last();
+        Assert.Equal(0, WorldSnapshotOrder.BaseSnapshotId(join.Payload));
+    }
+
+    [Fact]
     public void ResyncSenderIsChosenFromTheMajority()
     {
         Session s = NewSession();

@@ -626,7 +626,8 @@ internal static class InfoPanel
         }
         return string.Join("\n", SessionUi.Players.Select(p =>
         {
-            string state = !p.Online ? "не в сети" : (p.PingMs >= 0 ? p.PingMs + " мс" : "—") + (p.Idle ? ", отошёл" : "");
+            string state = !p.Online ? "не в сети" : (p.PingMs >= 0 ? p.PingMs + " мс" : "—") + (p.Idle ? ", отошёл" : "")
+                + (p.HoldsClock ? ", игра ждёт его" + (p.BehindMs > 0 ? $" (отстаёт на {p.BehindMs} мс)" : "") : p.BehindMs >= 300 ? $", отстаёт на {p.BehindMs} мс" : "");
             string me = p.PlayerId == LockstepClient.PlayerId ? " (вы)" : "";
             string colony = "";
             var colonies = RWMLWC.Client.World.Colonies.Component;
