@@ -348,6 +348,7 @@ public static class LockstepClient
         if (!conn.IsOpen)
         {
             TestAutomation.Note("lockstep: connection closed: " + conn.CloseReason);
+            LastCloseReason = conn.CloseReason ?? "";
             EndSession(); // как при выходе: SessionStopping вернёт личные настройки модов
             return false;
         }
@@ -663,6 +664,10 @@ public static class LockstepClient
     private static void OnNotice(NoticeMessage notice)
     {
         TestAutomation.Note($"lockstep: notice {(ushort)notice.Code}: {notice.Text}");
+        if (notice.Code == NoticeCode.Kicked)
+        {
+            RWMLWC.Client.Net.Reconnect.Kicked = true;
+        }
         if (notice.Code == NoticeCode.SnapshotTakeOver)
         {
             TakeOverWorldSending(notice.Text);
@@ -1149,18 +1154,56 @@ public static class LockstepClient
         }
     }
 
+    // ---- ровный темп (как в RimWorld Multiplayer): тики по скорости игры, с небольшим запасом от разрешённых ----
+    private static double paceBudget;
+    private static int pacingArm = -1;
+
+    /// <summary>Запас тиков до TickUpTo, мс игры: перекрывает неровную доставку сообщений сервера через интернет.</summary>
+    private const double PaceBufferMs = 60;
+
+    /// <summary>Отстали больше чем на столько мс игры (загрузка, рывок сети) — догоняем без темпа, как раньше.</summary>
+    private const double CatchUpMs = 400;
+
+    /// <summary>
+    /// Сколько тиков выполнить в этом кадре. Раньше клиент выполнял все разрешённые сразу: при неровной доставке
+    /// (замер: задержка 50 мс ± 40 мс) треть кадров была без тиков, а потом до 23 тиков за кадр — мир дёргался.
+    /// Теперь тики идут со скоростью игры, а темп чуть ускоряется или замедляется, чтобы запас держался около
+    /// PaceBufferMs. Пауза сервера, большое отставание и метка nopacing=1 — все разрешённые тики сразу.
+    /// </summary>
+    private static int TicksAllowedThisFrame(TickManager tickManager)
+    {
+        int backlog = tickUpTo - tickManager.TicksGame;
+        double rate = 60.0 * FramePacingStats.Multiplier(simSpeed);
+        if (pacingArm < 0) pacingArm = RWMLWC.Client.World.CaravanSelfTest.ArmKey("nopacing=1") ? 0 : 1;
+        if (pacingArm == 0 || rate <= 0 || backlog > rate * CatchUpMs / 1000.0)
+        {
+            paceBudget = 0;
+            return backlog;
+        }
+        double buffer = Math.Max(2.0, rate * PaceBufferMs / 1000.0);
+        double k = Math.Max(0.5, Math.Min(2.0, 1.0 + 0.5 * (backlog - buffer) / buffer));
+        paceBudget += UnityEngine.Time.unscaledDeltaTime * rate * k;
+        int run = Math.Min(backlog, (int)paceBudget);
+        paceBudget -= run;
+        // Не копить долг: кадр без разрешённых тиков не даёт права на рывок потом.
+        if (paceBudget > 1.0) paceBudget = 1.0;
+        return run;
+    }
+
     private static void RunTicks(TickManager tickManager)
     {
         // Команды, пришедшие, пока игра стоит на этом тике (в том числе на паузе).
         ExecuteDueCommands(tickManager);
         if (state != State.InSession || tickManager.TicksGame >= tickUpTo)
         {
+            if (state == State.InSession) FramePacingStats.Frame(0, simSpeed, 0);
             return;
         }
         frameClock.Restart();
         int done = 0;
         int cap = TestAutomation.TicksPerFrameCap;
-        while (tickManager.TicksGame < tickUpTo && state == State.InSession && (cap == 0 || done < cap) && !SessionLongEvents.PendingFromSimulation)
+        int allowed = TicksAllowedThisFrame(tickManager);
+        while (tickManager.TicksGame < tickUpTo && done < allowed && state == State.InSession && (cap == 0 || done < cap) && !SessionLongEvents.PendingFromSimulation)
         {
             InRunTicks = true;
             simulationDepth++;
@@ -1201,6 +1244,7 @@ public static class LockstepClient
             }
         }
         ticksThisFrameRef(tickManager) = done;
+        FramePacingStats.Frame(done, simSpeed, tickUpTo - tickManager.TicksGame);
     }
 
     private static void SendHashes(int tick)
@@ -1236,6 +1280,9 @@ public static class LockstepClient
 
     /// <summary>Причина последнего отказа сервера (текст для игрока); пусто — отказа не было. Сбрасывается в <c>Connect</c>.</summary>
     public static string LastReject = "";
+
+    /// <summary>Почему закрылось соединение в последний раз (для журнала переподключения).</summary>
+    public static string LastCloseReason = "";
 
     /// <summary>Причина последнего отказа (NoWorld — окно подключения предлагает создать или загрузить мир).</summary>
     public static RejectReason LastRejectReason = RejectReason.Other;

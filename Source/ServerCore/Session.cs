@@ -1453,6 +1453,7 @@ public sealed class Session
         Player? p = _players.FirstOrDefault(x => x.Id == playerId && x.Online);
         if (p == null) return false;
         _log($"игрок {p.Id} «{p.Name}» отключён: {reason}");
+        p.Connection.Send(new NoticeMessage { Code = NoticeCode.Kicked, Text = "вас отключил сервер: " + reason });
         p.Connection.Close("отключён сервером: " + reason);
         return true;
     }
