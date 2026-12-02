@@ -5,7 +5,7 @@
   <author>MikiSnikirs</author>
   <description>Кооперативный мультиплеер для RimWorld 1.7: общее поселение, раздельные поселения, торговля, визиты и управление поселением друга с его разрешения.
 
-В разработке. Игровых функций пока нет.</description>
+В разработке: возможны ошибки. У всех игроков сессии должна быть одна и та же версия мода (релизы: https://github.com/MikiSnikirs/RWMLWC/releases).</description>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
