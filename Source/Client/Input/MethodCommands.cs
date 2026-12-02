@@ -153,6 +153,10 @@ public static class MethodCommands
         Method(typeof(UiGapSync), nameof(UiGapSync.CaravanEquip));
         Method(typeof(UiGapSync), nameof(UiGapSync.CaravanToInventory));
         Method(typeof(UiGapSync), nameof(UiGapSync.PortalAccept));
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetDisplayOrders));
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetQuestDismissed));
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetMechColor));
+        Method(typeof(UiGapSync), nameof(UiGapSync.ReformIdeo));
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:

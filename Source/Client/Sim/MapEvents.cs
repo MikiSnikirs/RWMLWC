@@ -793,6 +793,30 @@ public static class MapEvents
     private static readonly AccessTools.FieldRef<CrossRefHandler, LoadedObjectDirectory> directoryRef =
         AccessTools.FieldRefAccess<CrossRefHandler, LoadedObjectDirectory>("loadedObjectDirectory");
 
+    /// <summary>Объект из XML (<c>DebugOutputFor</c>) посреди игры; ссылки — на объекты этой игры (RegisterGame).</summary>
+    internal static T? LoadExposable<T>(string xml, string what) where T : class, IExposable => AsLoading(() =>
+    {
+        try
+        {
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml("<root>" + xml + "</root>");
+            Scribe.loader.curXmlParent = doc.DocumentElement;
+            Scribe.mode = LoadSaveMode.LoadingVars;
+            T? obj = null;
+            Scribe_Deep.Look(ref obj, "saveable");
+            RegisterGame(directoryRef(Scribe.loader.crossRefs), null, null);
+            Scribe.loader.FinalizeLoading();
+            return obj;
+        }
+        catch (Exception ex)
+        {
+            Scribe.ForceStop();
+            TestAutomation.Note("load exposable FAILED (" + what + "): " + ex.Message);
+            Log.Error("[RWMLWC] не удалось восстановить " + what + ": " + ex);
+            return null;
+        }
+    });
+
     /// <summary>Сказание из XML (<c>DebugOutputFor</c>); ссылки — на пешек, фракции и идеологии этой игры.</summary>
     private static Tale? LoadTale(string xml) => AsLoading(() => LoadTaleInner(xml));
 
