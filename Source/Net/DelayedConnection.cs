@@ -30,11 +30,22 @@ public sealed class DelayedConnection : IConnection
     {
         try
         {
-            await foreach ((DateTime due, Message message) in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
+            // После каждого ожидания отправить всё, чему уже пора: Task.Delay на Windows спит не меньше ~15 мс,
+            // и по одному сообщению за ожидание очередь росла бы без конца (сервер шлёт тики каждые 10 мс).
+            ChannelReader<(DateTime due, Message message)> reader = _queue.Reader;
+            while (await reader.WaitToReadAsync().ConfigureAwait(false))
             {
-                TimeSpan wait = due - DateTime.UtcNow;
-                if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
-                _inner.Send(message);
+                while (reader.TryPeek(out (DateTime due, Message message) head))
+                {
+                    TimeSpan wait = head.due - DateTime.UtcNow;
+                    if (wait > TimeSpan.Zero)
+                    {
+                        await Task.Delay(wait).ConfigureAwait(false);
+                        continue;
+                    }
+                    reader.TryRead(out _);
+                    _inner.Send(head.message);
+                }
             }
         }
         catch (Exception)

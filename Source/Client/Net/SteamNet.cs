@@ -148,6 +148,7 @@ public static class SteamNet
     {
         ApplyConnectionConfig(handle);
         var c = new SteamConnection(handle, remote);
+        c.ConfigureLanes();
         Connections[handle.m_HSteamNetConnection] = c;
         WakePoll(); // поток опроса мог уснуть на 100 мс без соединений
         return c;
@@ -213,6 +214,13 @@ public static class SteamNet
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin, SendRateMinBytes, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax, 32 * 1024 * 1024, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected, TimeoutConnectedMs, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
+    }
+
+    /// <summary>Поставить скорость отправки соединения (нижний и верхний предел равны — так велит Valve).</summary>
+    internal static void SetSendRate(HSteamNetConnection h, int bytesPerSecond)
+    {
+        SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin, bytesPerSecond, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
+        SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax, bytesPerSecond, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
     }
 
     private static void SetGlobalInt(ESteamNetworkingConfigValue key, int value) =>

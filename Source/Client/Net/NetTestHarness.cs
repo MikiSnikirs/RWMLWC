@@ -214,6 +214,35 @@ internal static class NetTestHarness
         }
         double mb = 4.0 * chunk.Length * 2 / 1024 / 1024;
         Write($"{label}: 4 куска по 256 КиБ туда и обратно за {swc.ElapsedMilliseconds} мс ({mb / swc.Elapsed.TotalSeconds:F1} МиБ/с суммарно)");
+
+        // 4. Задержка управляющих сообщений, пока идёт снимок: 24 куска (6 МиБ) туда и обратно и 20 эхо тиков подряд.
+        const int bulk = 24;
+        var swb = Stopwatch.StartNew();
+        for (int i = 0; i < bulk; i++)
+            c.Send(new SnapshotChunkMessage { SnapshotId = 2, ChunkIndex = i, ChunkCount = bulk, Data = chunk });
+        int chunksBack = 0;
+        var loaded = new List<double>();
+        for (int i = 0; i < 20; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            c.Send(new TickMessage { TickUpTo = 1000 + i, Speed = 1 });
+            while (true)
+            {
+                RWMLWC.Shared.Protocol.Message m = await c.ReceiveAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+                if (m is SnapshotChunkMessage) { chunksBack++; continue; }
+                if (m is TickMessage t && t.TickUpTo == 1000 + i) break;
+                throw new Exception("под нагрузкой пришло не то: " + m.Type);
+            }
+            loaded.Add(sw.Elapsed.TotalMilliseconds);
+        }
+        while (chunksBack < bulk)
+        {
+            if (await c.ReceiveAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(60)) is SnapshotChunkMessage) chunksBack++;
+        }
+        loaded.Sort();
+        double mbb = bulk * (double)chunk.Length * 2 / 1024 / 1024;
+        Write($"{label}: под нагрузкой ({bulk} кусков туда и обратно за {swb.ElapsedMilliseconds} мс, {mbb / swb.Elapsed.TotalSeconds:F1} МиБ/с суммарно) "
+            + $"эхо тика — медиана {loaded[loaded.Count / 2]:F0} мс, макс {loaded[^1]:F0} мс");
     }
 
     private static async Task EchoTickAsync(IConnection c, int tick)
