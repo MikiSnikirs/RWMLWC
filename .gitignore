@@ -16,3 +16,5 @@ build.log
 
 # Временные файлы Qwen Code
 .qwen/
+# Архивы релиза (tools/make-release.ps1)
+/out/
