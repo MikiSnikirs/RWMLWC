@@ -49,6 +49,13 @@ public static class ValueCodec
     private const byte KThingComp = 31; // компонент вещи: номер вещи, номер компонента, тип (агент B, 30.11)
     private const byte KGene = 32; // ген пешки: номер пешки, loadID гена
     private const byte KDrugEntry = 33; // строка политики препаратов: номер политики, номер строки, препарат
+    // Агент B, 02.12 (пробелы относительно RimWorld Multiplayer): фракция и идеология по номеру, пометки разметки,
+    // группа управления механоидов (механитор, номер группы).
+    private const byte KFaction = 34;
+    private const byte KIdeo = 35;
+    private const byte KDesignationManager = 36;
+    private const byte KDesignation = 37;
+    private const byte KControlGroup = 38;
 
     // Чей это фильтр: зоны-склада, вещи с настройками хранения, счёта, политики.
     private const byte OwnerZone = 1;
@@ -145,7 +152,8 @@ public static class ValueCodec
             || type == typeof(ColorInt) || type == typeof(IntRange) || type == typeof(FloatRange) || type == typeof(QualityRange)
             || typeof(Def).IsAssignableFrom(type) || typeof(Thing).IsAssignableFrom(type)
             || typeof(Zone).IsAssignableFrom(type) || typeof(Area).IsAssignableFrom(type)
-            || typeof(Precept).IsAssignableFrom(type) || typeof(ISlotGroup).IsAssignableFrom(type);
+            || typeof(Precept).IsAssignableFrom(type) || typeof(ISlotGroup).IsAssignableFrom(type)
+            || type == typeof(Faction) || type == typeof(Ideo);
     }
 
     public static void Write(PacketWriter w, object? value)
@@ -226,6 +234,14 @@ public static class ValueCodec
                 w.WriteByte(KPrecept);
                 w.WriteInt32(precept.Id);
                 break;
+            case Faction faction:
+                w.WriteByte(KFaction);
+                w.WriteInt32(faction.loadID);
+                break;
+            case Ideo ideo:
+                w.WriteByte(KIdeo);
+                w.WriteInt32(ideo.id);
+                break;
             case SlotGroup slotGroup when slotGroup.parent is Zone || slotGroup.parent is Thing:
                 // Место хранения (склад-зона или стеллаж) — по его владельцу.
                 w.WriteByte(KSlotGroup);
@@ -279,7 +295,34 @@ public static class ValueCodec
                 return type == null ? null : GenDefDatabase.GetDef(type, defName, false);
             }
             case KThing:
-                return FindThing(map, r.ReadInt32());
+            {
+                int thingId = r.ReadInt32();
+                return FindThing(map, thingId) ?? FindThingAnywhere(thingId);
+            }
+            case KFaction:
+            {
+                int loadId = r.ReadInt32();
+                return Find.FactionManager.AllFactionsListForReading.Find(f => f.loadID == loadId);
+            }
+            case KIdeo:
+            {
+                int ideoId = r.ReadInt32();
+                return Find.IdeoManager.IdeosListForReading.Find(i => i.id == ideoId);
+            }
+            case KDesignationManager:
+            {
+                int mapId = r.ReadInt32();
+                return Find.Maps.Find(m => m.uniqueID == mapId)?.designationManager;
+            }
+            case KDesignation:
+                return ReadDesignation(ref r);
+            case KControlGroup:
+            {
+                Pawn? overseer = FindPawnAnywhere(r.ReadInt32());
+                int index = r.ReadInt32();
+                List<MechanitorControlGroup>? groups = overseer?.mechanitor?.controlGroups;
+                return groups != null && index >= 0 && index < groups.Count ? groups[index] : null;
+            }
             case KZone:
                 return FindZone(map, r.ReadInt32());
             case KArea:
@@ -562,6 +605,17 @@ public static class ValueCodec
                 }
                 return false; // строка ещё не в политике (окно её только собирает)
             }
+            case DesignationManager manager:
+                w.WriteByte(KDesignationManager);
+                w.WriteInt32(manager.map.uniqueID);
+                return true;
+            case Designation designation:
+                return WriteDesignation(w, designation);
+            case MechanitorControlGroup group when group.Tracker?.Pawn != null:
+                w.WriteByte(KControlGroup);
+                w.WriteInt32(group.Tracker.Pawn.thingIDNumber);
+                w.WriteInt32(group.Tracker.controlGroups.IndexOf(group));
+                return true;
             case Gene gene when gene.pawn != null:
                 w.WriteByte(KGene);
                 w.WriteInt32(gene.pawn.thingIDNumber);
@@ -890,6 +944,71 @@ public static class ValueCodec
         int y = r.ReadInt32();
         int z = r.ReadInt32();
         return new IntVec3(x, y, z);
+    }
+
+    // Пометка разметки: тип, цель (вещь по номеру или клетка), карта, цвет (покраска). При чтении — уже стоящая такая же
+    // пометка (для снятия) или новая (для постановки).
+    private static bool WriteDesignation(PacketWriter w, Designation d)
+    {
+        Map? map = d.designationManager?.map ?? (d.target.HasThing ? d.target.Thing.MapHeld : null) ?? Find.CurrentMap;
+        if (map == null || d.def == null) return false;
+        w.WriteByte(KDesignation);
+        w.WriteInt32(map.uniqueID);
+        w.WriteString(d.def.defName);
+        w.WriteBool(d.target.HasThing);
+        if (d.target.HasThing) w.WriteInt32(d.target.Thing.thingIDNumber);
+        else { w.WriteInt32(d.target.Cell.x); w.WriteInt32(d.target.Cell.z); }
+        w.WriteString(d.colorDef?.defName ?? "");
+        return true;
+    }
+
+    private static Designation? ReadDesignation(ref PacketReader r)
+    {
+        int mapId = r.ReadInt32();
+        DesignationDef? def = DefDatabase<DesignationDef>.GetNamedSilentFail(r.ReadString());
+        bool hasThing = r.ReadBool();
+        Map? map = Find.Maps.Find(m => m.uniqueID == mapId);
+        LocalTargetInfo target;
+        if (hasThing)
+        {
+            int id = r.ReadInt32();
+            Thing? thing = map == null ? null : FindThing(map, id) ?? FindThingAnywhere(id);
+            target = thing != null ? new LocalTargetInfo(thing) : LocalTargetInfo.Invalid;
+        }
+        else
+        {
+            int x = r.ReadInt32(), z = r.ReadInt32();
+            target = new LocalTargetInfo(new IntVec3(x, 0, z));
+        }
+        string colorName = r.ReadString();
+        if (map == null || def == null || !target.IsValid) return null;
+        Designation? existing = target.HasThing ? map.designationManager.DesignationOn(target.Thing, def) : map.designationManager.DesignationAt(target.Cell, def);
+        if (existing != null) return existing;
+        Designation made = new Designation(target, def);
+        if (colorName.Length > 0) made.colorDef = DefDatabase<ColorDef>.GetNamedSilentFail(colorName);
+        return made;
+    }
+
+    /// <summary>Вещь не на карте команды: на других картах, в караванах (инвентарь, одежда, снаряжение пешек).</summary>
+    public static Thing? FindThingAnywhere(int thingIdNumber)
+    {
+        foreach (Map m in Find.Maps)
+        {
+            Thing? onMap = FindThing(m, thingIdNumber);
+            if (onMap != null) return onMap;
+        }
+        foreach (RimWorld.Planet.Caravan caravan in Find.WorldObjects.Caravans)
+        {
+            foreach (Pawn p in caravan.PawnsListForReading)
+            {
+                if (p.thingIDNumber == thingIdNumber) return p;
+                Thing? held = p.inventory?.innerContainer.FirstOrDefault(t => t.thingIDNumber == thingIdNumber)
+                    ?? p.apparel?.WornApparel.FirstOrDefault(t => t.thingIDNumber == thingIdNumber)
+                    ?? (Thing?)p.equipment?.AllEquipmentListForReading.FirstOrDefault(t => t.thingIDNumber == thingIdNumber);
+                if (held != null) return held;
+            }
+        }
+        return null;
     }
 
     public static Thing? FindThing(Map map, int thingIdNumber)

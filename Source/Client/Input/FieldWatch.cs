@@ -59,9 +59,12 @@ public static class FieldWatch
     /// <summary>Объект, за которым сейчас наблюдает метод отрисовки (для меню, открытых из него).</summary>
     public static object? AmbientTarget => ambientTarget;
 
-    private static Watch? Add(Type type, string method, Func<object?, object[], object?> target, params string[] only)
+    private static Watch? Add(Type type, string method, Func<object?, object[], object?> target, params string[] only) =>
+        AddExact(type, method, null, target, only);
+
+    private static Watch? AddExact(Type type, string method, Type[]? parameters, Func<object?, object[], object?> target, params string[] only)
     {
-        MethodInfo? found = AccessTools.DeclaredMethod(type, method) ?? AccessTools.Method(type, method);
+        MethodInfo? found = parameters != null ? AccessTools.DeclaredMethod(type, method, parameters) : AccessTools.DeclaredMethod(type, method) ?? AccessTools.Method(type, method);
         if (found == null)
         {
             Log.Warning($"[RWMLWC] поля: не найден метод {type.FullName}.{method}");
@@ -175,6 +178,11 @@ public static class FieldWatch
         Add(typeof(MechCarrierGizmo), nameof(MechCarrierGizmo.GizmoOnGUI), (instance, _) => instance is MechCarrierGizmo carrier ? CarrierComp(carrier) : null, "maxToFill");
         Add(typeof(PsychicEntropyGizmo), nameof(PsychicEntropyGizmo.GizmoOnGUI), (instance, _) => instance is PsychicEntropyGizmo entropy ? EntropyTracker(entropy) : null,
             "targetPsyfocus", "limitEntropyAmount");
+        // Агент B, 02.12 — пробелы относительно RimWorld Multiplayer:
+        // «казнить виновного» на карточке персонажа (Ideology), идеология для обращения пленника, «нести больного» в караване.
+        Add(typeof(CharacterCardUtility), nameof(CharacterCardUtility.DrawCharacterCard), (_, args) => (args[1] as Pawn)?.guilt, "awaitingExecution");
+        Add(typeof(ITab_Pawn_Visitor), "DoPrisonerTab", (_, _) => (Find.Selector.SingleSelectedThing as Pawn)?.guest, "ideoForConversion");
+        AddExact(typeof(RimWorld.Planet.WITab_Caravan_Health), "DoRow", new[] { typeof(UnityEngine.Rect), typeof(Pawn) }, (_, args) => (args[1] as Pawn)?.health, "beCarriedByCaravanIfSick");
     }
 
     // ---------- наблюдение ----------

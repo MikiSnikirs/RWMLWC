@@ -33,6 +33,12 @@ public static class MethodCommands
 
         /// <summary>Объект, который не удалось опознать, — временный объект интерфейса: вызов исполняется на месте.</summary>
         public bool localIfUnknown;
+
+        /// <summary>
+        /// Командой — только вызов из отрисовки интерфейса (Event.current есть). Метод зовёт и сама игра вне тика
+        /// (долгие события, генерация карты) — там он исполняется на месте, как раньше.
+        /// </summary>
+        public bool uiOnly;
     }
 
     private static readonly List<Entry> entries = new List<Entry>();
@@ -56,6 +62,16 @@ public static class MethodCommands
     {
         string key = typeof(ThingFilter).FullName + "." + name + "(" + parameters.Length + ")";
         Add(AccessTools.Method(typeof(ThingFilter), name, parameters), key, PermissionLevel.Build, null, true);
+    }
+
+    // Вызов из интерфейса (см. Entry.uiOnly). Тестовые сценарии ставят ForceUi: они зовут методы из кадра, а не из OnGUI.
+    internal static bool ForceUi;
+
+    private static void UiMethod(Type type, string name, PermissionLevel required = PermissionLevel.Full, Type[]? parameters = null)
+    {
+        MethodInfo? method = parameters == null ? AccessTools.Method(type, name) : AccessTools.Method(type, name, parameters);
+        Add(method, type.FullName + "." + name + (parameters == null ? "" : "(" + parameters.Length + ")"), required);
+        if (method != null) entries[entries.Count - 1].uiOnly = true;
     }
 
     private static void Add(MethodBase? method, string key, PermissionLevel required, MethodInfo? getter = null, bool localIfUnknown = false)
@@ -113,6 +129,30 @@ public static class MethodCommands
         // Вкладка пленника: режим взаимодействия (один из) и дополнительные (флажки) — агент B, 30.11.
         Method(typeof(Pawn_GuestTracker), nameof(Pawn_GuestTracker.SetExclusiveInteraction));
         Method(typeof(Pawn_GuestTracker), nameof(Pawn_GuestTracker.ToggleNonExclusiveInteraction));
+        // Агент B, 02.12 — пробелы относительно RimWorld Multiplayer (окна, вкладки, колонки таблиц):
+        // пометки разметки не через инструмент разметки: колонки «Животные» (забить, приручить), «срезать сейчас» загона.
+        // «Срезать сейчас» загона и ветряка — одной командой (иначе — по команде на каждое растение).
+        UiMethod(typeof(CompAutoCut), nameof(CompAutoCut.DesignatePlantsToCut), PermissionLevel.Build);
+        UiMethod(typeof(DesignationManager), nameof(DesignationManager.AddDesignation), PermissionLevel.Build);
+        UiMethod(typeof(DesignationManager), nameof(DesignationManager.RemoveDesignation), PermissionLevel.Build);
+        // Колонка «Носить с собой» вкладки «Снаряжение».
+        Method(typeof(Pawn_InventoryStockTracker), nameof(Pawn_InventoryStockTracker.SetCountForGroup));
+        Method(typeof(Pawn_InventoryStockTracker), nameof(Pawn_InventoryStockTracker.SetThingForGroup));
+        // Роялти: разрешения титула, отказ от титула (карточка персонажа).
+        UiMethod(typeof(Pawn_RoyaltyTracker), nameof(Pawn_RoyaltyTracker.AddPermit));
+        UiMethod(typeof(Pawn_RoyaltyTracker), nameof(Pawn_RoyaltyTracker.RefundPermits));
+        UiMethod(typeof(Pawn_RoyaltyTracker), nameof(Pawn_RoyaltyTracker.SetTitle));
+        UiMethod(typeof(Pawn_RoyaltyTracker), nameof(Pawn_RoyaltyTracker.ResetPermitsAndPoints));
+        // Изгнание колониста (кнопка карточки персонажа).
+        UiMethod(typeof(PawnBanishUtility), nameof(PawnBanishUtility.Banish), PermissionLevel.Full, new[] { typeof(Pawn), typeof(bool) });
+        // Группа управления механоида (колонка вкладки «Механоиды»).
+        UiMethod(typeof(MechanitorControlGroup), nameof(MechanitorControlGroup.Assign));
+        // Свои действия RWMLWC для окон, где игра меняет состояние прямо в интерфейсе (UiGapSync).
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetRewardPrefs));
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetStoryteller));
+        Method(typeof(UiGapSync), nameof(UiGapSync.CaravanEquip));
+        Method(typeof(UiGapSync), nameof(UiGapSync.CaravanToInventory));
+        Method(typeof(UiGapSync), nameof(UiGapSync.PortalAccept));
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:
@@ -191,6 +231,10 @@ public static class MethodCommands
             return true;
         }
         Entry entry = entries[index];
+        if (entry.uiOnly && UnityEngine.Event.current == null && !ForceUi)
+        {
+            return true; // не из интерфейса: игра сама (долгое событие, генерация) — на месте, как раньше
+        }
         if (entry.getter != null && __args.Length == 1 && Equals(entry.getter.Invoke(__instance, null), __args[0]))
         {
             return true; // интерфейс каждый кадр записывает то же значение: не команда
@@ -199,12 +243,14 @@ public static class MethodCommands
         {
             return true; // временный объект интерфейса (фильтр нового счёта, буфер копирования)
         }
-        Map? map = MapFor(__instance);
+        // Статический метод: карта и права — по первому аргументу-вещи (пешке).
+        object? subject = __instance ?? Array.Find(__args, a => a is Thing);
+        Map? map = subject == null ? (Find.CurrentMap ?? (Find.Maps.Count > 0 ? Find.Maps[0] : null)) : MapFor(subject);
         if (map == null)
         {
             return true; // игры с картами нет (не должно случаться в сессии)
         }
-        if (!RWMLWC.Client.Maps.SquadRules.LocalMay(RWMLWC.Client.Maps.SquadRules.PawnOf(__instance)))
+        if (subject != null && !RWMLWC.Client.Maps.SquadRules.LocalMay(RWMLWC.Client.Maps.SquadRules.PawnOf(subject)))
         {
             return false; // отряды (T-061): настройку чужой пешки не меняем и не отправляем
         }
@@ -238,7 +284,8 @@ public static class MethodCommands
         Map? map = pawn?.MapHeld ?? (instance as BillStack)?.billGiver?.Map ?? (instance as Bill)?.Map
             ?? (instance as Thing)?.MapHeld ?? (instance as ThingComp)?.parent?.MapHeld ?? (instance as Zone)?.Map ?? (instance as Area)?.Map
             ?? (instance is AutoSlaughterConfig slaughter ? Find.Maps.Find(m => m.autoSlaughterManager?.configs?.Contains(slaughter) == true) : null)
-            ?? ((instance as StorageSettings)?.owner as Zone)?.Map ?? ((instance as StorageSettings)?.owner as Thing)?.MapHeld ?? Find.CurrentMap;
+            ?? ((instance as StorageSettings)?.owner as Zone)?.Map ?? ((instance as StorageSettings)?.owner as Thing)?.MapHeld
+            ?? (instance as DesignationManager)?.map ?? (instance as MechanitorControlGroup)?.Tracker?.Pawn?.MapHeld ?? Find.CurrentMap;
         if (map == null && Find.Maps.Count > 0)
         {
             map = Find.Maps[0];
@@ -264,7 +311,7 @@ public static class MethodCommands
         {
             args[i] = ValueCodec.Read(ref r, map);
         }
-        if (instance == null)
+        if (instance == null && !entry.method.IsStatic)
         {
             TestAutomation.Note("method: " + key + ": object is gone, dropped");
             return;
@@ -301,7 +348,7 @@ public static class MethodCommands
                 throw new InvalidOperationException("окна: " + key + ": аргумент " + i + " не того типа");
             }
         }
-        entry.method.Invoke(instance, args);
+        entry.method.Invoke(entry.method.IsStatic ? null : instance, args);
     }
 
     public static void PatchAll(Harmony harmony)

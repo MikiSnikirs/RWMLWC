@@ -387,6 +387,7 @@ public static class LockstepClient
             ReplayPlayer.Frame(tickManager);
             HeavyModeFrame(tickManager);
             SpeedProbe.Frame();
+            UiGapTest.Frame();
             if (heldSpeed >= 0 && !Holding)
             {
                 int speed = heldSpeed;
