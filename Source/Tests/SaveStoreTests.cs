@@ -162,7 +162,7 @@ public sealed class SaveStoreTests : IDisposable
         Directory.Exists(Path.Combine(_dir, "bugreports")) ? Directory.GetFiles(Path.Combine(_dir, "bugreports"), "*.zip") : Array.Empty<string>();
 
     [Fact]
-    public void BugReportIsStoredAndNotForwarded()
+    public void BugReportIsStoredAndForwardedWholeToOthers()
     {
         var data = new byte[300_000];
         new Random(7).NextBytes(data);
@@ -174,7 +174,11 @@ public sealed class SaveStoreTests : IDisposable
 
         string file = Assert.Single(BugReports());
         Assert.Equal(data, File.ReadAllBytes(file));
-        Assert.Empty(b.Got.OfType<SnapshotChunkMessage>());
+        // v14: остальным — собранный отчёт заново кусками, с номером приславшего в Tick (не пересылка кусков как есть).
+        var got = b.Got.OfType<SnapshotChunkMessage>().OrderBy(c => c.ChunkIndex).ToList();
+        Assert.NotEmpty(got);
+        Assert.All(got, c => Assert.Equal(ProtocolIds.BugReportMapId, c.MapId));
+        Assert.Equal(data, got.SelectMany(c => c.Data).ToArray());
     }
 
     [Fact]

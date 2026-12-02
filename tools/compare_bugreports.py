@@ -4,6 +4,8 @@
 
 - state.txt: какие части хеша мира и карт различаются;
 - things-mapN.txt (есть в автоотчётах о расхождении): первые различающиеся строки списков вещей;
+- things-at-<тик>-mapN.txt (v14): какие вещи разошлись на тике проверки;
+- saveload-check.txt (v14): что поменяли сохранение и загрузка у отдающего мир;
 - report.txt обоих — тик, игроки, карты.
 """
 import sys
@@ -25,8 +27,8 @@ def main():
     sa = za.read("state.txt").decode("utf-8").splitlines()
     sb = zb.read("state.txt").decode("utf-8").splitlines()
     print("--- state.txt")
-    keyed_a = {l.split(";")[0]: l for l in sa}
-    keyed_b = {l.split(";")[0]: l for l in sb}
+    keyed_a = {l.split(";")[0].split("=")[0]: l for l in sa if l}
+    keyed_b = {l.split(";")[0].split("=")[0]: l for l in sb if l}
     for key in sorted(set(keyed_a) | set(keyed_b)):
         a, b = keyed_a.get(key), keyed_b.get(key)
         if a == b:
@@ -41,14 +43,38 @@ def main():
     for n in names:
         la = za.read(n).decode("utf-8").splitlines()
         lb = zb.read(n).decode("utf-8").splitlines()
-        only_a = [l for l in la if l not in set(lb)]
-        only_b = [l for l in lb if l not in set(la)]
+        sa_set, sb_set = set(la), set(lb)
+        only_a = [l for l in la if l not in sb_set]
+        only_b = [l for l in lb if l not in sa_set]
         if only_a or only_b:
             print(f"--- {n}: строк только в A {len(only_a)}, только в B {len(only_b)}")
             for l in only_a[:5]:
                 print("  A:", l[:200])
             for l in only_b[:5]:
                 print("  B:", l[:200])
+    # things-at-<тик>-mapN.txt (v14): хеш каждой вещи на тике, где сервер увидел расхождение (одинаковый у обоих).
+    for n in sorted(n for n in set(za.namelist()) & set(zb.namelist()) if n.startswith("things-at-")):
+        def table(z):
+            out = {}
+            for l in z.read(n).decode("utf-8").splitlines():
+                cells = l.split(";")
+                if len(cells) == 3:
+                    out[cells[0]] = (cells[1], cells[2])
+            return out
+        ta, tb = table(za), table(zb)
+        only_a = [k for k in ta if k not in tb]
+        only_b = [k for k in tb if k not in ta]
+        changed = [k for k in ta if k in tb and ta[k][1] != tb[k][1]]
+        if not (only_a or only_b or changed):
+            print(f"--- {n}: вещи совпадают ({len(ta)})")
+            continue
+        print(f"--- {n}: только в A {len(only_a)}, только в B {len(only_b)}, свойства различаются {len(changed)}")
+        for k in only_a[:10]:
+            print(f"  только A: {k} {ta[k][0]}")
+        for k in only_b[:10]:
+            print(f"  только B: {k} {tb[k][0]}")
+        for k in changed[:20]:
+            print(f"  различается: {k} {ta[k][0]}")
     # pawns-mapN.txt: по каждой пешке — какие поля различаются (задание, ранения, здоровье, еда, сон, настроение, мысли).
     # pawns-at-<тик>-mapN.txt — на тике, где сервер увидел расхождение (одинаковый у обоих); pawns-mapN.txt — на тике отчёта.
     for n in sorted(n for n in set(za.namelist()) & set(zb.namelist()) if n.startswith("pawns-")):

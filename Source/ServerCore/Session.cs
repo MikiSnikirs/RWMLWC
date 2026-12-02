@@ -877,6 +877,25 @@ public sealed class Session
     // Тик последнего Notice Desync по каждой карте.
     private readonly Dictionary<int, int> _desyncNoticeTick = new();
 
+    // Части хеша первого присланного за (карта, тик) — для текста уведомления о расхождении (v14).
+    private readonly Dictionary<(int, int), List<HashPart>> _hashParts = new();
+
+    /// <summary>«; различаются: pawns, rand; совпадают: cmds, things» — какие части хеша разошлись (пусто, если частей нет).</summary>
+    internal static string DescribeParts(List<HashPart>? a, List<HashPart>? b)
+    {
+        if (a == null || b == null || a.Count == 0 || b.Count == 0) return "";
+        var diff = new List<string>();
+        var same = new List<string>();
+        foreach (HashPart pa in a)
+        {
+            HashPart? pb = b.FirstOrDefault(x => x.Name == pa.Name);
+            if (pb is not { } p) continue;
+            (p.Value == pa.Value ? same : diff).Add(pa.Name);
+        }
+        if (diff.Count == 0 && same.Count == 0) return "";
+        return "; различаются: " + (diff.Count > 0 ? string.Join(", ", diff) : "—") + "; совпадают: " + (same.Count > 0 ? string.Join(", ", same) : "—");
+    }
+
     private void CompareHash(Player player, MapHashMessage h)
     {
         if (h.Tick > player.LastTick) player.LastTick = h.Tick;
@@ -887,16 +906,18 @@ public sealed class Session
             _hashes[key] = reports;
             // Держим ограниченную историю: старые тики больше не сравниваются.
             if (_hashes.Count > 4096)
-                foreach (var k in _hashes.Keys.OrderBy(k => k.tick).Take(1024).ToList()) _hashes.Remove(k);
+                foreach (var k in _hashes.Keys.OrderBy(k => k.tick).Take(1024).ToList()) { _hashes.Remove(k); _hashParts.Remove(k); }
         }
         if (reports.ContainsKey(player.Id)) return;
         // С кем сравнивать: первый присланный хеш этого тика.
         int firstId = reports.Count > 0 ? reports.Keys.First() : 0;
         ulong firstTotal = reports.Count > 0 ? reports[firstId] : 0;
         reports[player.Id] = h.Total;
+        if (reports.Count == 1) _hashParts[key] = h.Parts; // части первого — чтобы сказать, что именно разошлось
         if (reports.Count < 2 || firstTotal == h.Total) return;
+        string partsDiff = DescribeParts(_hashParts.TryGetValue(key, out List<HashPart>? firstParts) ? firstParts : null, h.Parts);
 
-        _log($"РАСХОЖДЕНИЕ {Where(h.MapId)} тик {h.Tick}: игрок {firstId} {firstTotal:X16}, игрок {player.Id} {h.Total:X16}");
+        _log($"РАСХОЖДЕНИЕ {Where(h.MapId)} тик {h.Tick}: игрок {firstId} {firstTotal:X16}, игрок {player.Id} {h.Total:X16}{partsDiff}");
         Desync?.Invoke(new MapHashMessage { MapId = h.MapId, Tick = h.Tick, Total = firstTotal }, firstId, h, player.Id);
         // Хеш тика не позже уже заказанного общего снимка: этот снимок его и вылечит, второй не нужен.
         // (Клиенты присылают хеши с отставанием — без этой проверки за время одной перезагрузки заказывалось несколько.)
@@ -907,7 +928,7 @@ public sealed class Session
             Broadcast(new NoticeMessage
             {
                 Code = NoticeCode.Desync,
-                Text = $"{Where(h.MapId)} тик {h.Tick}: игрок {firstId} ≠ игрок {player.Id}",
+                Text = $"{Where(h.MapId)} тик {h.Tick}: игрок {firstId} ≠ игрок {player.Id}{partsDiff}",
             });
             // v4: лечит сервер. Отдающего выбираем из большинства (T-066): ждём хеши остальных, но не дольше MajorityWait.
             _pendingResync = (key, _clockMs + _options.MajorityWait.TotalMilliseconds);
@@ -980,6 +1001,30 @@ public sealed class Session
 
     private readonly Dictionary<int, BugReportAssembly> _bugReports = new();
 
+    /// <summary>
+    /// v14: отчёт об ошибке — ещё и остальным игрокам в сети (как дампы кадра в Photon Quantum): разобрать расхождение
+    /// можно на любой машине, где лежат отчёты обеих сторон. В куске Tick — номер игрока, приславшего отчёт.
+    /// </summary>
+    private void ForwardBugReport(Player from, byte[] data)
+    {
+        const int chunkBytes = 200 * 1024;
+        int count = Math.Max(1, (data.Length + chunkBytes - 1) / chunkBytes);
+        int id = unchecked(_nextForwardId++);
+        foreach (Player other in _players)
+        {
+            if (other == from || !other.Online) continue;
+            for (int i = 0; i < count; i++)
+            {
+                int offset = i * chunkBytes;
+                byte[] part = new byte[Math.Min(chunkBytes, data.Length - offset)];
+                Buffer.BlockCopy(data, offset, part, 0, part.Length);
+                other.Connection.Send(new SnapshotChunkMessage { SnapshotId = id, MapId = ProtocolIds.BugReportMapId, Tick = from.Id, ChunkIndex = i, ChunkCount = count, Data = part });
+            }
+        }
+    }
+
+    private int _nextForwardId = 1;
+
     private void CollectBugReport(Player player, SnapshotChunkMessage chunk)
     {
         foreach (int gone in _players.Where(p => !p.Online).Select(p => p.Id).Where(_bugReports.ContainsKey).ToList())
@@ -1011,6 +1056,7 @@ public sealed class Session
         {
             string path = _options.Store.StoreBugReport(player.Id, player.Name, data);
             _log($"игрок {player.Id} «{player.Name}»: отчёт об ошибке сохранён — {path}");
+            ForwardBugReport(player, data);
         }
         catch (Exception ex)
         {

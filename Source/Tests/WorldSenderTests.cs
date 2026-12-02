@@ -337,6 +337,50 @@ public sealed class WorldSenderTests : IDisposable
     }
 
     [Fact]
+    public void DesyncNoticeNamesTheDifferingParts()
+    {
+        Session s = NewSession();
+        C a = Join(s, "a", 40, withWorld: true);
+        C b = Join(s, "b", 20, withWorld: true);
+        var ma = new MapHashMessage { MapId = 0, Tick = Tick + 60, Total = 1 };
+        ma.Parts.Add(new HashPart("things", 5)); ma.Parts.Add(new HashPart("pawns", 6));
+        var mb = new MapHashMessage { MapId = 0, Tick = Tick + 60, Total = 2 };
+        mb.Parts.Add(new HashPart("things", 5)); mb.Parts.Add(new HashPart("pawns", 7));
+        a.Conn.Send(ma);
+        s.Pump();
+        b.Conn.Send(mb);
+        s.Pump();
+        a.Drain();
+        NoticeMessage n = a.Got.OfType<NoticeMessage>().Single(x => x.Code == NoticeCode.Desync);
+        Assert.Contains("различаются: pawns", n.Text);
+        Assert.Contains("совпадают: things", n.Text);
+    }
+
+    [Fact]
+    public void BugReportIsForwardedToOtherPlayers()
+    {
+        Session s = NewSession();
+        C a = Join(s, "a", 40, withWorld: true);
+        C b = Join(s, "b", 20, withWorld: true);
+        byte[] zip = new byte[300 * 1024];
+        new Random(3).NextBytes(zip);
+        int count = 2;
+        for (int i = 0; i < count; i++)
+        {
+            byte[] part = zip.Skip(i * 200 * 1024).Take(200 * 1024).ToArray();
+            a.Conn.Send(new SnapshotChunkMessage { SnapshotId = 77, MapId = ProtocolIds.BugReportMapId, Tick = 1, ChunkIndex = i, ChunkCount = count, Data = part });
+        }
+        s.Pump();
+        b.Drain();
+        var got = b.Got.OfType<SnapshotChunkMessage>().Where(c => c.MapId == ProtocolIds.BugReportMapId).OrderBy(c => c.ChunkIndex).ToList();
+        Assert.Equal(count, got.Count);
+        Assert.All(got, c => Assert.Equal(a.Id, c.Tick));
+        Assert.Equal(zip, got.SelectMany(c => c.Data).ToArray());
+        a.Drain();
+        Assert.DoesNotContain(a.Got.OfType<SnapshotChunkMessage>(), c => c.MapId == ProtocolIds.BugReportMapId); // себе не пересылает
+    }
+
+    [Fact]
     public void ResyncSenderIsChosenFromTheMajority()
     {
         Session s = NewSession();
