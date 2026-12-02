@@ -80,6 +80,8 @@ internal static class VisualRandIsolation
         // Лучевая турель DMS Synthriada: вид луча, искры и спираль — Rand по «бюджету эффектов» (сканер кнопок,
         // коллекция 3848446320, расхождение карты 65280). Урон и наведение — в TryCastShot, вне этого метода.
         ("DMSSR.Verbs.Verb_MechParticleBeam", "UpdateBeamVisual"),
+        // Летящая гильза Combat Extended (только вспышка): с настоящей камерой — видна у смотрящего, общий Rand не тратит.
+        ("CombatExtended.CE_Utility", "ThrowEmptyCasing"),
     };
 
     /// <summary>Сейчас выполняется изолированный визуальный код (вложенность). Для SimCamera.</summary>

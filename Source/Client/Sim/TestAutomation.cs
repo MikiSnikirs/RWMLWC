@@ -5673,6 +5673,24 @@ public static class TestAutomation
         parms.points = 500f;
         parms.forced = true;
         bool ok = IncidentDefOf.RaidEnemy.Worker.TryExecute(parms);
+        // С модами игра может не подобрать фракцию сама (коллекция 3848446320: faction=null) — по очереди враждебные
+        // человеческие фракции, пешком с края карты, больше очков (порядок по номеру фракции — одинаков у всех).
+        if (!ok)
+        {
+            foreach (Faction f in Find.FactionManager.AllFactionsListForReading
+                .Where(f => !f.IsPlayer && !f.Hidden && !f.defeated && f.def.humanlikeFaction && f.HostileTo(Faction.OfPlayer) && f.def.pawnGroupMakers != null)
+                .OrderBy(f => f.loadID))
+            {
+                IncidentParms p = StorytellerUtility.DefaultParmsNow(IncidentCategoryDefOf.ThreatBig, map);
+                p.faction = f;
+                p.points = 1000f;
+                p.forced = true;
+                p.raidStrategy = RaidStrategyDefOf.ImmediateAttack;
+                p.raidArrivalMode = PawnsArrivalModeDefOf.EdgeWalkIn;
+                ok = IncidentDefOf.RaidEnemy.Worker.TryExecute(p);
+                if (ok) { parms = p; break; }
+            }
+        }
         Note("scenario raid: executed=" + ok + ", faction=" + (parms.faction != null ? parms.faction.Name : "null"));
     }
 

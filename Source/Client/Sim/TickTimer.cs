@@ -23,10 +23,20 @@ internal static class TickTimer
 
     internal static void Begin() => watch.Restart();
 
+    private static int slowNotes;
+
     internal static void End()
     {
         totalTicks += watch.ElapsedTicks;
         count++;
+        TickProfiler.AfterTick();
+        // Медленный тик (рывок у всех игроков): номер и длительность — для поиска тяжёлых событий (только автопрогон).
+        double ms = watch.ElapsedTicks * 1000.0 / Stopwatch.Frequency;
+        if (ms > 150.0 && slowNotes < 60 && Sim.TestAutomation.AutomationActive)
+        {
+            slowNotes++;
+            Sim.TestAutomation.Note($"slow tick {Find.TickManager.TicksGame}: {ms:0} ms (tick % 60000 = {Find.TickManager.TicksGame % 60000}, % 2500 = {Find.TickManager.TicksGame % 2500})");
+        }
     }
 
     public static string Summary() =>

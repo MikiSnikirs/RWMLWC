@@ -208,6 +208,9 @@ internal static class GizmoScanTest
             w.Close(false);
         }
         if (Find.Targeter.IsTargeting) Find.Targeter.StopTargeting();
+        // Выбор клетки на карте мира (караван, путь): держит общую паузу (LockstepClient.ForcePausedInSession).
+        if (Find.TilePicker.Active) { Find.TilePicker.StopTargeting(); sb.Append(" TilePicker"); }
+        if (Find.WorldRoutePlanner.Active) { Find.WorldRoutePlanner.Stop(); sb.Append(" WorldRoutePlanner"); }
         return sb.ToString();
     }
 
@@ -265,7 +268,7 @@ internal static class GizmoScanTest
         else if (now - lastTickAt > 3f && now - lastStallNote > 10f)
         {
             lastStallNote = now;
-            TestAutomation.Note($"gizmoscan: STALL at tick {tickNow} for {now - lastTickAt:0}s, paused={Find.TickManager.Paused}, windows: {string.Join(", ", Find.WindowStack.Windows.Where(w => !(w is ImmediateWindow)).Select(w => w.GetType().Name))}; closing:{CloseStrays()}");
+            TestAutomation.Note($"gizmoscan: STALL at tick {tickNow} for {now - lastTickAt:0}s, paused={Find.TickManager.Paused}, forcePause={LockstepClient.ForcePausedInSession()} tilePicker={Find.TilePicker.Active}, windows: {string.Join(", ", Find.WindowStack.Windows.Where(w => !(w is ImmediateWindow)).Select(w => w.GetType().Name))}; closing:{CloseStrays()}");
         }
         switch (stage)
         {
