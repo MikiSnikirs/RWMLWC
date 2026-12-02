@@ -53,3 +53,41 @@ internal static class Patch_CameraDriver_ZoomRootSize
         return false;
     }
 }
+
+// Насыщенность мошками (MoteCounter): мошки создаёт визуальный код (VisualRandIsolation) там, куда смотрит настоящая
+// камера, поэтому их число у игроков разное. Моды читают его в тике и по нему решают, сколько раз брать Rand
+// (DMSSR Verb_MechParticleBeam.GetVisualBudgetScale: «бюджет эффектов» → число циклов искр; коллекция 3848446320,
+// сканер кнопок: расхождение карты на тике 65280 после лучевой турели). В тике для симуляции мошек «нет» —
+// как и камеры (SimCamera); визуальный код видит настоящее число.
+[HarmonyPatch(typeof(MoteCounter), nameof(MoteCounter.Saturation), MethodType.Getter)]
+internal static class Patch_MoteCounter_Saturation
+{
+    private static bool Prefix(ref float __result)
+    {
+        if (!SimCamera.Active) return true;
+        __result = 0f;
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(MoteCounter), nameof(MoteCounter.SaturatedLowPriority), MethodType.Getter)]
+internal static class Patch_MoteCounter_SaturatedLowPriority
+{
+    private static bool Prefix(ref bool __result)
+    {
+        if (!SimCamera.Active) return true;
+        __result = false;
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(MoteCounter), nameof(MoteCounter.Saturated), MethodType.Getter)]
+internal static class Patch_MoteCounter_Saturated
+{
+    private static bool Prefix(ref bool __result)
+    {
+        if (!SimCamera.Active) return true;
+        __result = false;
+        return false;
+    }
+}

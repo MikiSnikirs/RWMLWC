@@ -31,10 +31,20 @@ internal static class SimUi
 [HarmonyPatch(typeof(Zone), nameof(Zone.Cells), MethodType.Getter)]
 internal static class Patch_Zone_Cells_NoShuffleInInterface
 {
+    private static readonly AccessTools.FieldRef<Zone, bool> shuffled = AccessTools.FieldRefAccess<Zone, bool>("cellsShuffled");
+    private static int notes;
+
     private static bool Prefix(Zone __instance, ref List<IntVec3> __result)
     {
         if (!SimUi.Interface)
         {
+            // Диагностика (только в автопрогоне): где клетки зоны перемешиваются на самом деле.
+            if (TestAutomation.AutomationActive && notes < 40 && !shuffled(__instance))
+            {
+                notes++;
+                string[] st = new System.Diagnostics.StackTrace(1, false).ToString().Split('\n');
+                TestAutomation.Note($"zone cells shuffle: zone {__instance.ID} {__instance.GetType().Name} tick {Find.TickManager.TicksGame} inTick={MapRandContext.InTick} executing={RWMLWC.Client.Input.CommandBus.Executing} depth={VisualRandIsolation.Depth} < " + string.Join(" < ", st, 0, Math.Min(14, st.Length)).Replace("\r", ""));
+            }
             return true;
         }
         __result = __instance.cells;

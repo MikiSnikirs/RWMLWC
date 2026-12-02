@@ -35,6 +35,18 @@ internal static class TestPerf
     private static Window? _dpaWindow;
     private static bool _dpaDone;
 
+    private static void PerfLog(float now)
+    {
+        if (!RWMLWC.Client.World.CaravanSelfTest.ArmKey("perflog=1")) return;
+        if (_windowStart < 0f) { _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0; }
+        _frames++;
+        float span = now - _windowStart;
+        if (span < 5f) return;
+        int ticks = Find.TickManager.TicksGame - _ticksAtStart;
+        TestAutomation.Note($"perf: fps={_frames / span:0.0} tps={ticks / span:0.0} tickms={RWMLWC.Client.SessionView.Perf.TickMs:0.00} paused={Find.TickManager.Paused} speed={Find.TickManager.CurTimeSpeed} session={LockstepClient.InSession}");
+        _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0;
+    }
+
     private static void DpaStep(float inSession)
     {
         if (_dpaDone || inSession < DpaStart) return;
@@ -122,6 +134,11 @@ internal static class TestPerf
             TestAutomation.Note($"lang: {LanguageDatabase.activeLanguage?.folderName}, worker={Find.ActiveLanguageWorker.GetType().Name}, " +
                 $"PeriodDays(5)='{"PeriodDays".Translate(5)}', PeriodDays(1)='{"PeriodDays".Translate(1)}'");
         }
+        // perflog=1 и вне сессии (одиночный прогон run-offline.ps1): точка сравнения для скорости в сессии.
+        if (!LockstepClient.InSession && Find.TickManager != null && Current.ProgramState == ProgramState.Playing && TestAutomation.AutomationActive)
+        {
+            PerfLog(Time.realtimeSinceStartup);
+        }
         if (!LockstepClient.InSession || Find.TickManager == null)
         {
             _sessionStart = -1f;
@@ -131,18 +148,7 @@ internal static class TestPerf
         if (_sessionStart < 0f) _sessionStart = now;
         float inSession = now - _sessionStart;
 
-        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("perflog=1"))
-        {
-            if (_windowStart < 0f) { _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0; }
-            _frames++;
-            float span = now - _windowStart;
-            if (span >= 5f)
-            {
-                int ticks = Find.TickManager.TicksGame - _ticksAtStart;
-                TestAutomation.Note($"perf: fps={_frames / span:0.0} tps={ticks / span:0.0} tickms={RWMLWC.Client.SessionView.Perf.TickMs:0.00} paused={Find.TickManager.Paused} speed={Find.TickManager.CurTimeSpeed}");
-                _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0;
-            }
-        }
+        PerfLog(now);
         if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("dpa=1")) DpaStep(inSession);
         // Остальное — когда в сессии есть ещё кто-то: время отсчитывается от его появления.
         int online = RWMLWC.Client.Maps.PlayerPresence.Component?.OnlinePlayers().Count() ?? 1;

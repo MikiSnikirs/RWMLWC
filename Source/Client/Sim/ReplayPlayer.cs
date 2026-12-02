@@ -35,8 +35,14 @@ internal static class ReplayPlayer
     private static int compared, matched, comparedOther, matchedOther;
     private static readonly StringBuilder log = new();
     private static string? firstMismatch, firstMismatchOther;
+    private static readonly Dictionary<int, string> firstByMap = new Dictionary<int, string>(), firstByMapOther = new Dictionary<int, string>();
 
     public static bool Active => file != null;
+
+    private static readonly HashSet<string> extraKeys = new HashSet<string>();
+
+    /// <summary>Есть ли строка в replay.txt (тестовые метки записанного прогона, меняющие симуляцию, например gizmoscan=1).</summary>
+    public static bool HasKey(string line) => extraKeys.Contains(line);
 
     public static string ResultPath => Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "replay-result.txt");
 
@@ -54,6 +60,7 @@ internal static class ReplayPlayer
             int eq = raw.IndexOf('=');
             if (eq <= 0) continue;
             string k = raw.Substring(0, eq).Trim(), v = raw.Substring(eq + 1).Trim();
+            extraKeys.Add(k + "=" + v);
             if (k == "replay") path = v;
             else if (k == "replaycompare") otherPath = v;
             else if (k == "replayquit") quit = v == "1";
@@ -121,13 +128,21 @@ internal static class ReplayPlayer
         {
             compared++;
             if (rec.Total == m.Total) matched++;
-            else if (firstMismatch == null) firstMismatch = Describe(m, rec);
+            else
+            {
+                if (firstMismatch == null) firstMismatch = Describe(m, rec);
+                if (!firstByMap.ContainsKey(m.MapId)) firstByMap[m.MapId] = Describe(m, rec);
+            }
         }
         if (other.TryGetValue((m.MapId, m.Tick), out MapHashMessage? oth))
         {
             comparedOther++;
             if (oth.Total == m.Total) matchedOther++;
-            else if (firstMismatchOther == null) firstMismatchOther = Describe(m, oth);
+            else
+            {
+                if (firstMismatchOther == null) firstMismatchOther = Describe(m, oth);
+                if (!firstByMapOther.ContainsKey(m.MapId)) firstByMapOther[m.MapId] = Describe(m, oth);
+            }
         }
     }
 
@@ -150,6 +165,9 @@ internal static class ReplayPlayer
         log.AppendLine($"со своими хешами записавшего: совпало {matched} из {compared}" + (firstMismatch != null ? "; первое расхождение — " + firstMismatch : ""));
         if (other.Count > 0)
             log.AppendLine($"с хешами другого игрока: совпало {matchedOther} из {comparedOther}" + (firstMismatchOther != null ? "; первое расхождение — " + firstMismatchOther : ""));
+        // По отдельности для каждой карты и мира: в хеше мира бывает шум интерфейса (архив сообщений автора), он не должен скрывать карту.
+        foreach (var kv in firstByMap.OrderBy(k => k.Key)) log.AppendLine("  свои, первое по " + kv.Value);
+        foreach (var kv in firstByMapOther.OrderBy(k => k.Key)) log.AppendLine("  другого, первое по " + kv.Value);
         File.WriteAllText(ResultPath, log.ToString());
         TestAutomation.Note($"replay: done at tick {tick}: own {matched}/{compared}, other {matchedOther}/{comparedOther}; {ResultPath}");
         Log.Message("[RWMLWC] повтор окончен: " + ResultPath);

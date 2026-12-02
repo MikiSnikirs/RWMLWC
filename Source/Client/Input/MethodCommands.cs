@@ -157,6 +157,7 @@ public static class MethodCommands
         Method(typeof(UiGapSync), nameof(UiGapSync.SetQuestDismissed));
         Method(typeof(UiGapSync), nameof(UiGapSync.SetMechColor));
         Method(typeof(UiGapSync), nameof(UiGapSync.ReformIdeo));
+        Method(typeof(SliderSync), nameof(SliderSync.SetSliderTarget));
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:

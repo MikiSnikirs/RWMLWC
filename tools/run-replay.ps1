@@ -17,7 +17,9 @@ param(
     [int]$TraceTo = -1,
     [switch]$Vanilla,
     [string]$Name = 'replay',
-    [int]$TimeoutMin = 15
+    [int]$TimeoutMin = 15,
+    [string]$ModsConfig = '',   # ModsConfig.xml of the session's mod pack instead of the normal game's list
+    [string[]]$ExtraArm = @()   # test keys of the recorded run that change the simulation, e.g. gizmoscan=1 (its build runs in ticks)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +33,7 @@ if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $dir 'RWMLWC') | Out-Null
 Copy-Item (Join-Path $data 'Config') (Join-Path $dir 'Config') -Recurse
 $mc = Join-Path $dir 'Config\ModsConfig.xml'
+if ($ModsConfig) { Copy-Item -LiteralPath $ModsConfig -Destination $mc -Force }
 $xml = [xml](Get-Content -LiteralPath $mc -Raw -Encoding UTF8)
 $gv = (Get-Content (Join-Path $game 'Version.txt') | Select-Object -First 1)
 $xml.ModsConfigData.SelectSingleNode('version').InnerText = $gv.Trim()
@@ -57,6 +60,9 @@ $lines = @("replay=$((Resolve-Path $Replay).Path)", 'replayquit=1')
 if ($Compare) { $lines += "replaycompare=$((Resolve-Path $Compare).Path)" }
 if ($TraceFrom -ge 0 -and $TraceTo -gt $TraceFrom) { $lines += "replaytrace=$TraceFrom-$TraceTo" }
 [IO.File]::WriteAllLines((Join-Path $dir 'RWMLWC\replay.txt'), $lines)
+# Not into arm-determinism-run.txt: that file starts the test automation (HashRecorder resets map Rand).
+$extra = @($ExtraArm | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+if ($extra.Count -gt 0) { [IO.File]::AppendAllLines((Join-Path $dir 'RWMLWC\replay.txt'), [string[]]$extra) }
 $result = Join-Path $dir 'RWMLWC\replay-result.txt'
 $p = Start-GameQuiet $exe "-savedatafolder=$dir" $game
 [void](Show-GameQuiet $p)

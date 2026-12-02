@@ -389,6 +389,8 @@ public static class LockstepClient
             SpeedProbe.Frame();
             UiGapTest.Frame();
             UiGapTest2.Frame();
+            GizmoScanTest.Frame();
+            GizmoScanTest.ViewCheck();
             if (heldSpeed >= 0 && !Holding)
             {
                 int speed = heldSpeed;

@@ -120,6 +120,7 @@ internal static class Patch_TickManager_DoSingleTick
             TestAutomation.ApplyScenarioIfPending();
             TestAutomation.SimTick();
             UiGapTest2.SimTick();
+            GizmoScanTest.SimTick();
         }
     }
 
