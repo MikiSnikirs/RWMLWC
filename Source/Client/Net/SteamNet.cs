@@ -47,6 +47,9 @@ public static class SteamNet
             // Верхний предел поднят; реальную скорость всё равно подбирает управление перегрузкой Steam.
             SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin, SendRateMinBytes);
             SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax, 32 * 1024 * 1024);
+            // Обрыв по тишине — 30 с вместо 10 (по умолчанию в Steam): 01.12 связь с хостом оборвалась
+            // «Timeout; remote problem. Rx age server 14.0s» — хост молчал, пока загружал общий снимок.
+            SetGlobalInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected, TimeoutConnectedMs);
             SteamNetworkingUtils.InitRelayNetworkAccess();
             _pollThread = new Thread(PollLoop) { IsBackground = true, Name = "RWMLWC Steam poll" };
             _pollThread.Start();
@@ -200,12 +203,16 @@ public static class SteamNet
     /// </summary>
     public const int SendRateMinBytes = 1024 * 1024;
 
+    /// <summary>Сколько соединение может молчать, прежде чем Steam его закроет, мс.</summary>
+    public const int TimeoutConnectedMs = 30_000;
+
     /// <summary>Настройки скорости и буфера на конкретном соединении (глобальные на пару не действуют).</summary>
     internal static void ApplyConnectionConfig(HSteamNetConnection h)
     {
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendBufferSize, 4 * 1024 * 1024, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin, SendRateMinBytes, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
         SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax, 32 * 1024 * 1024, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
+        SetInt(ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected, TimeoutConnectedMs, ESteamNetworkingConfigScope.k_ESteamNetworkingConfig_Connection, (nint)h.m_HSteamNetConnection);
     }
 
     private static void SetGlobalInt(ESteamNetworkingConfigValue key, int value) =>

@@ -73,6 +73,31 @@ public static class LockstepClient
     private static string playerName = "";
     private static int tickUpTo;
     private static byte serverSpeed;
+
+    /// <summary>
+    /// Скорость, которую видит симуляция (тики и команды). Меняется только в общем порядке сообщений сервера —
+    /// на одном и том же тике у всех игроков, а не в момент прихода сообщения: через интернет сообщение о смене
+    /// скорости или паузе приходит к игрокам на разных тиках (задержка), а моды читают скорость в тике
+    /// (ReGrowth 2: число луж под дождём и вызовы Rand зависят от CurTimeSpeed) — состояния расходились.
+    /// </summary>
+    private static byte simSpeed;
+
+    /// <summary>Скорость из последнего TickMessage в порядке прихода (255 — ещё не было).</summary>
+    private static byte streamSpeed = 255;
+
+    /// <summary>Вошли со своим миром без снимка: скорость симуляции — из первого TickMessage.</summary>
+    private static bool simSpeedFromNextTick;
+
+    /// <summary>Вид записи очереди «сменить скорость симуляции»: только внутри клиента, по сети не ходит.</summary>
+    private const int LocalSpeedKind = int.MinValue + 7;
+
+    private static int simulationDepth;
+
+    /// <summary>Идёт симуляция сессии: тик или исполнение команд общего порядка.</summary>
+    public static bool InSimulation => simulationDepth > 0;
+
+    /// <summary>Скорость симуляции (см. <see cref="simSpeed"/>).</summary>
+    public static TimeSpeed SimSpeed => (TimeSpeed)simSpeed;
     private static int sentSpeed = -1;
     private static bool applyingServerSpeed;
     private static int nextClientSeq = 1;
@@ -163,6 +188,9 @@ public static class LockstepClient
         LastRejectReason = RejectReason.Other;
         sentSpeed = -1;
         heldSpeed = -1;
+        streamSpeed = 255;
+        simSpeedFromNextTick = false;
+        simulationDepth = 0;
         holdClock.Reset();
         nextClientSeq = 1;
         pendingCommands.Clear();
@@ -350,6 +378,7 @@ public static class LockstepClient
                 }
             }
             TestAutomation.SessionFrame();
+            SpeedProbe.Frame();
             if (heldSpeed >= 0 && !Holding)
             {
                 int speed = heldSpeed;
@@ -392,6 +421,7 @@ public static class LockstepClient
                 }
                 SimSession.Begin(welcome.SessionSeed);
                 state = State.InSession;
+                simSpeedFromNextTick = true;
                 joinWorldCheckPending = true;
                 holdClock.Restart();
                 TestAutomation.Note($"lockstep: Welcome, playerId={welcome.PlayerId}, serverTick={welcome.ServerTick}, seed={welcome.SessionSeed}");
@@ -413,27 +443,37 @@ public static class LockstepClient
                 break;
 
             case TickMessage tick:
+            {
+                // Тики до прежнего TickUpTo сервер разрешил при прежней скорости, после него — при новой.
+                // Смена скорости встаёт в общую очередь с командами на тик этой границы: у всех игроков
+                // она применяется в одной и той же точке (после тика границы и команд, пришедших раньше неё).
+                int boundary = tickUpTo;
                 tickUpTo = tick.TickUpTo;
-                if (tickManager == null || state != State.InSession)
+                serverSpeed = tick.Speed;
+                if (simSpeedFromNextTick && tickManager != null && state == State.InSession)
                 {
-                    serverSpeed = tick.Speed; // применим, когда игра загрузится
+                    simSpeedFromNextTick = false;
+                    streamSpeed = tick.Speed;
+                    ApplySimSpeed(tickManager, tick.Speed);
                     break;
                 }
-                if (tick.Speed != serverSpeed || (int)tickManager.CurTimeSpeed != tick.Speed)
+                if (tick.Speed != streamSpeed)
                 {
-                    serverSpeed = tick.Speed;
-                    applyingServerSpeed = true;
-                    try
+                    streamSpeed = tick.Speed;
+                    bool queueLive = state == State.InSession || state == State.Loading || (state == State.WaitingSnapshot && snapshotRequestSeen);
+                    if (queueLive)
                     {
-                        // Мимо сеттера: он проверяет, может ли игрок управлять временем, и шлёт сообщения.
-                        curTimeSpeedRef(tickManager) = (TimeSpeed)tick.Speed;
-                    }
-                    finally
-                    {
-                        applyingServerSpeed = false;
+                        pendingCommands.Enqueue(new CommandOrderedMessage
+                        {
+                            Seq = -1,
+                            Tick = boundary,
+                            Kind = LocalSpeedKind,
+                            Payload = new[] { tick.Speed },
+                        });
                     }
                 }
                 break;
+            }
 
             case CommandOrderedMessage ordered:
                 MapAccess.NotePlayer(ordered.PlayerId);
@@ -443,6 +483,8 @@ public static class LockstepClient
                     if (ordered.Kind == RequestSnapshotKind && ordered.PlayerId == PlayerId)
                     {
                         snapshotRequestSeen = true;
+                        // Скорость в этой точке общего порядка — та, что у остальных при исполнении этой просьбы.
+                        if (streamSpeed != 255) simSpeed = streamSpeed;
                         expectedSnapshotId = SnapshotIdFor(ordered);
                         pendingCommands.Clear();
                         TryLoadExpectedSnapshot();
@@ -537,9 +579,27 @@ public static class LockstepClient
     // Команда с Tick = T исполняется, когда тик T завершён (TicksGame == T), до тика T+1.
     private static void ExecuteDueCommands(TickManager tickManager)
     {
+        simulationDepth++;
+        try
+        {
+            ExecuteDueCommandsCore(tickManager);
+        }
+        finally
+        {
+            simulationDepth--;
+        }
+    }
+
+    private static void ExecuteDueCommandsCore(TickManager tickManager)
+    {
         while (pendingCommands.Count > 0 && pendingCommands.Peek().Tick <= tickManager.TicksGame && state == State.InSession)
         {
             CommandOrderedMessage command = pendingCommands.Dequeue();
+            if (command.Kind == LocalSpeedKind)
+            {
+                ApplySimSpeed(tickManager, command.Payload.Length > 0 ? command.Payload[0] : (byte)0);
+                continue;
+            }
             if (command.Kind == RequestSnapshotKind)
             {
                 // Раздельный счёт колоний (T-056): полного мира нет ни у кого — снимок собирается из частей
@@ -1065,10 +1125,23 @@ public static class LockstepClient
             TestAutomation.Note($"lockstep: window pause dropped after reload, speed {restore}");
         }
         RequestSpeed(restore);
+        // Скорость симуляции — та, что была в общем порядке в точке снимка (у всех одна); дальнейшие смены уже
+        // стоят в очереди за ней. Раньше бралась последняя пришедшая от сервера — у игроков она могла быть разной.
+        ApplySimSpeed(tickManager, simSpeed);
+    }
+
+    /// <summary>Поставить скорость симуляции (и видимую скорость игры) мимо сеттера: он шлёт просьбу серверу.</summary>
+    private static void ApplySimSpeed(TickManager tickManager, byte speed)
+    {
+        simSpeed = speed;
+        if (curTimeSpeedRef(tickManager) == (TimeSpeed)speed)
+        {
+            return;
+        }
         applyingServerSpeed = true;
         try
         {
-            curTimeSpeedRef(tickManager) = (TimeSpeed)serverSpeed;
+            curTimeSpeedRef(tickManager) = (TimeSpeed)speed;
         }
         finally
         {
@@ -1090,12 +1163,19 @@ public static class LockstepClient
         while (tickManager.TicksGame < tickUpTo && state == State.InSession && (cap == 0 || done < cap) && !SessionLongEvents.PendingFromSimulation)
         {
             InRunTicks = true;
+            simulationDepth++;
             try
             {
+                // Поле могли поменять в обход сеттера (моды) — тик идёт на скорости общего порядка.
+                if (curTimeSpeedRef(tickManager) != (TimeSpeed)simSpeed)
+                {
+                    curTimeSpeedRef(tickManager) = (TimeSpeed)simSpeed;
+                }
                 tickManager.DoSingleTick();
             }
             finally
             {
+                simulationDepth--;
                 InRunTicks = false;
             }
             done++;
@@ -1341,6 +1421,21 @@ internal static class Patch_TickManager_TickManagerUpdate
     private static bool Prefix(TickManager __instance)
     {
         return !LockstepClient.OnFrame(__instance);
+    }
+}
+
+// В тике и в командах сессии скорость — общая (simSpeed), даже если мод подменяет её по своему интерфейсу
+// (Vehicle Framework ставит паузу, пока у игрока открыт выбор точки посадки или удара).
+[HarmonyPatch(typeof(TickManager), nameof(TickManager.CurTimeSpeed), MethodType.Getter)]
+internal static class Patch_TickManager_CurTimeSpeed_Get
+{
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(ref TimeSpeed __result)
+    {
+        if (LockstepClient.InSimulation)
+        {
+            __result = LockstepClient.SimSpeed;
+        }
     }
 }
 
