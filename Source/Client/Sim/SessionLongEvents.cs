@@ -123,6 +123,8 @@ internal static class Patch_LongEventHandler_QueueLongEvent_Session
 [HarmonyPatch]
 internal static class Patch_QueuedLongEvent_ShouldWaitUntilDisplayed_Session
 {
+    private static bool Prepare() => TargetMethod() != null;
+
     private static System.Reflection.MethodBase? TargetMethod()
     {
         var t = AccessTools.TypeByName("Verse.LongEventHandler+QueuedLongEvent");

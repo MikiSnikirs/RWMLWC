@@ -16,6 +16,7 @@ namespace RWMLWC.Client.Compat;
 /// HarmonyBase.InitPatches, и вся загрузка CE после него не выполняется (остальные патчи, модули CE, подстановка
 /// патронов). Здесь его Transpiler подменяется таким же по смыслу, но ищущим места по вызываемым методам.
 /// CE создаётся раньше RWMLWC: если он уже упал — его патчи снимаются и загрузка (PostLoad) запускается заново.
+/// Без CE (или если CE загрузился сам без ошибок) не делает ничего; на CE ссылок при сборке нет — только по имени.
 /// </summary>
 internal static class CombatExtendedWaylithFix
 {
@@ -35,12 +36,14 @@ internal static class CombatExtendedWaylithFix
             Log.Warning("[RWMLWC] Combat Extended: патч DrawEquipmentAiming изменился — исправление для 1.7 не ставится");
             return;
         }
-        harmony.Patch(transpiler, prefix: new HarmonyMethod(typeof(CombatExtendedWaylithFix), nameof(TranspilerPrefix)));
-
-        // CE уже создан: удачно (есть в списке модов) — ничего не делаем; упал — перезапускаем его загрузку.
-        var running = (Dictionary<Type, Mod>)AccessTools.Field(typeof(LoadedModManager), "runningModClasses").GetValue(null)!;
+        // CE уже создан удачно (есть в списке модов) — его патч работает (например, исправленная версия CE): ничего не трогаем.
+        var running = AccessTools.Field(typeof(LoadedModManager), "runningModClasses")?.GetValue(null) as Dictionary<Type, Mod>;
+        if (running == null) return;
         object? instance = AccessTools.Field(controllerType, "instance")?.GetValue(null);
-        if (instance == null || running.ContainsKey(controllerType)) return;
+        if (running.ContainsKey(controllerType)) return;
+        // CE ещё не создан (RWMLWC выше CE в списке модов) или упал — свой Transpiler вместо патча CE.
+        harmony.Patch(transpiler, prefix: new HarmonyMethod(typeof(CombatExtendedWaylithFix), nameof(TranspilerPrefix)));
+        if (instance == null) return; // CE создастся позже — уже с исправленным патчем
         try
         {
             harmony.UnpatchAll("CombatExtended.HarmonyCE"); // снять частично наложенные патчи CE (своим экземпляром: id CE не занимаем)
