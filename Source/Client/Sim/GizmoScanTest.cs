@@ -418,13 +418,18 @@ internal static class GizmoScanTest
                 if (targeterAction?.GetValue(Find.Targeter) is Action<LocalTargetInfo> act) { what += "(action)"; act(cell); }
                 else if (src != null)
                 {
-                    LocalTargetInfo t = src.ValidateTarget(cell, false) ? cell : new LocalTargetInfo(owner);
+                    // Как настоящий прицел: только цель, которую разрешают параметры источника (сначала колонисты).
+                    var candidates = Map.mapPawns.FreeColonistsSpawned.OrderBy(p => p.thingIDNumber).Select(p => new LocalTargetInfo(p))
+                        .Concat(new[] { new LocalTargetInfo(owner), cell });
+                    LocalTargetInfo t = candidates.FirstOrDefault(c => src.targetParams.CanTarget(c.ToTargetInfo(Map)) && src.ValidateTarget(c, false));
+                    if (!t.IsValid) { what += "(no valid target)"; if (Find.Targeter.IsTargeting) Find.Targeter.StopTargeting(); goto doneTarget; }
                     // Как Targeter: у турели — OrderAttack, у пешки — OrderForceTarget.
                     if (src.Caster is Building_Turret turret) { what += "(turret)"; turret.OrderAttack(t); }
                     else { what += "(source)"; src.OrderForceTarget(t); }
                 }
             }
             catch (Exception ex) { what += " threw " + ex.GetType().Name; }
+            doneTarget:
             if (Find.Targeter.IsTargeting) Find.Targeter.StopTargeting();
         }
         // Окна, открытые нажатием (в том числе окна RWMLWC), — закрыть; служебные ImmediateWindow (сообщения) не трогать.

@@ -35,16 +35,23 @@ internal static class TestPerf
     private static Window? _dpaWindow;
     private static bool _dpaDone;
 
+    private static readonly List<float> _frameMs = new List<float>();
+
     private static void PerfLog(float now)
     {
         if (!RWMLWC.Client.World.CaravanSelfTest.ArmKey("perflog=1")) return;
-        if (_windowStart < 0f) { _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0; }
+        if (_windowStart < 0f) { _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0; _frameMs.Clear(); }
         _frames++;
+        _frameMs.Add(Time.unscaledDeltaTime * 1000f);
         float span = now - _windowStart;
         if (span < 5f) return;
         int ticks = Find.TickManager.TicksGame - _ticksAtStart;
-        TestAutomation.Note($"perf: fps={_frames / span:0.0} tps={ticks / span:0.0} tickms={RWMLWC.Client.SessionView.Perf.TickMs:0.00} paused={Find.TickManager.Paused} speed={Find.TickManager.CurTimeSpeed} session={LockstepClient.InSession}");
-        _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0;
+        // Ровность кадров: процентили времени кадра и число «рывков» (кадр дольше 50 и 100 мс).
+        _frameMs.Sort();
+        float P(float q) => _frameMs.Count == 0 ? 0f : _frameMs[Math.Min(_frameMs.Count - 1, (int)(q * _frameMs.Count))];
+        int over50 = _frameMs.Count(x => x > 50f), over100 = _frameMs.Count(x => x > 100f);
+        TestAutomation.Note($"perf: fps={_frames / span:0.0} tps={ticks / span:0.0} tickms={RWMLWC.Client.SessionView.Perf.TickMs:0.00} frame p50={P(0.5f):0.0} p95={P(0.95f):0.0} p99={P(0.99f):0.0} max={P(1f):0} ms, >50ms {over50}, >100ms {over100}; paused={Find.TickManager.Paused} speed={Find.TickManager.CurTimeSpeed} session={LockstepClient.InSession}");
+        _windowStart = now; _ticksAtStart = Find.TickManager.TicksGame; _frames = 0; _frameMs.Clear();
     }
 
     private static void DpaStep(float inSession)
