@@ -161,6 +161,18 @@ public static class GizmoCommands
         return false;
     }
 
+    /// <summary>Адрес кнопки панели этого кадра: вещь-владелец на текущей карте и номер среди её кнопок (GetGizmos).</summary>
+    public static bool TryAddress(Gizmo gizmo, out Thing? owner, out int index)
+    {
+        owner = null;
+        index = -1;
+        Map? map = Find.CurrentMap;
+        if (map == null || !Locate(gizmo, map, out Entry entry) || entry.source != SourceOwn || entry.owner is not Thing thing) return false;
+        owner = thing;
+        index = entry.index;
+        return true;
+    }
+
     // Найти, чья это кнопка и какая по счёту: тем же обходом, которым игра собрала список кнопок в этом кадре.
     private static bool Locate(Gizmo gizmo, Map map, out Entry entry)
     {

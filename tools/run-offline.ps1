@@ -23,7 +23,9 @@ param(
     [switch]$HostSession,       # TST-080: open a session in this game for a Steam friend
     [int]$HoldSec = 180,        #   ... and hold the start until the friend is in
     [switch]$JoinSteamFriend,   # TST-080: from the main menu, join the Steam friend who hosts a session
-    [int]$ConnectDelaySec = 20
+    [int]$ConnectDelaySec = 20,
+    [string]$ModsConfig = '',   # ModsConfig.xml of a mod pack instead of vanilla + RWMLWC (as run-tst014.ps1)
+    [string[]]$ExtraArm = @()   # extra key=value lines for the arm file, e.g. perflog=1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +53,8 @@ Copy-Item (Join-Path $data 'Config') (Join-Path $dir 'Config') -Recurse
 
 # Vanilla + DLC + Harmony + RWMLWC (copy only), game keeps running without focus.
 $mc = Join-Path $dir 'Config\ModsConfig.xml'
+if ($ModsConfig) { Copy-Item -LiteralPath $ModsConfig -Destination $mc -Force }
+else {
 $xml = [xml](Get-Content -LiteralPath $mc -Raw -Encoding UTF8)
 $active = $xml.ModsConfigData.activeMods
 foreach ($li in @($active.li)) {
@@ -60,6 +64,7 @@ foreach ($li in @($active.li)) {
 }
 $add = $xml.CreateElement('li'); $add.InnerText = 'mikisnikirs.rwmlwc'; [void]$active.AppendChild($add)
 $xml.Save($mc)
+}
 $pf = Join-Path $dir 'Config\Prefs.xml'
 if (Test-Path -LiteralPath $pf) {
     $px = [xml](Get-Content -LiteralPath $pf -Raw -Encoding UTF8)
@@ -78,6 +83,7 @@ Copy-Item -LiteralPath $saveFile (Join-Path $dir 'Saves\offline.rws')
 $arm = @('armed=1', 'save=offline', "scenarios=$($Queue -join ',')", "ticks=$Ticks", "trace=$(if ($Trace) { 1 } else { 0 })",
          'quit=1', "perprocess=$(if ($PerProcess) { 1 } else { 0 })", "camera=$(if ($Camera) { 1 } else { 0 })")
 if ($DenseFrom -ge 0 -and $DenseTo -gt $DenseFrom) { $arm += "densefrom=$DenseFrom"; $arm += "denseto=$DenseTo" }
+$arm += @($ExtraArm | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 # Two machines, no server program (docs/TESTS.md, TST-080): the host opens a session inside its game and waits
 # for a Steam friend; the friend starts in the main menu and joins whoever of its Steam friends hosts a session.
 if ($HostSession) { $arm += 'hostsession=1'; $arm += "holdsec=$HoldSec"; $arm += 'name=hostA' }

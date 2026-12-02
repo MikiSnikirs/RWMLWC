@@ -74,6 +74,14 @@ internal static class VisualRandIsolation
         ("Verse.Def", ".ctor"),
     };
 
+    // То же для методов модов: без мода записи нет — и предупреждения нет.
+    private static readonly (string type, string method)[] ModTargets =
+    {
+        // Лучевая турель DMS Synthriada: вид луча, искры и спираль — Rand по «бюджету эффектов» (сканер кнопок,
+        // коллекция 3848446320, расхождение карты 65280). Урон и наведение — в TryCastShot, вне этого метода.
+        ("DMSSR.Verbs.Verb_MechParticleBeam", "UpdateBeamVisual"),
+    };
+
     /// <summary>Сейчас выполняется изолированный визуальный код (вложенность). Для SimCamera.</summary>
     public static int Depth { get; private set; }
 
@@ -112,6 +120,14 @@ internal static class VisualRandIsolation
             {
                 Log.Warning($"[RWMLWC] VisualRandIsolation: не найден {target.type}.{target.method}");
             }
+        }
+        foreach ((string type, string method) target in ModTargets)
+        {
+            System.Type? type = AccessTools.TypeByName(target.type);
+            if (type == null) continue;
+            MethodInfo? m = AccessTools.DeclaredMethod(type, target.method);
+            if (m != null && !m.IsAbstract && m.GetMethodBody() != null) yield return m;
+            else Log.Warning($"[RWMLWC] VisualRandIsolation: мод есть, но метод {target.type}.{target.method} не найден");
         }
     }
 

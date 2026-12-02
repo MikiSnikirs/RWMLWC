@@ -22,20 +22,42 @@ internal static class SimUi
 }
 
 /// <summary>
-/// Клетки зоны и плана перемешиваются через Rand при первом обращении после изменения (Zone.Cells,
-/// Plan.Cells). Первым часто обращается интерфейс: выделенный огород считает в подсказке растения
-/// (Zone_Growing.GetInspectString). Вне тика Rand — состояние показа, у каждого игрока своё, и порядок
-/// клеток выходит разным, а по нему носят на склад и сеют. Вне симуляции клетки отдаются без
-/// перемешивания и флаг не ставится — перемешает первая симуляция, у всех одинаково.
+/// Клетки зоны и плана перемешиваются через Rand при первом обращении после изменения (Zone.Cells, Plan.Cells),
+/// а по их порядку носят на склад и сеют. Первым обращается то интерфейс (выделенный огород), то симуляция, то код
+/// мода в тике (Smart Farming пересчитывает новую зону — сканер кнопок, коллекция 3848446320: у одного игрока клетки
+/// перемешались в тике и сдвинули общий Rand, у другого — нет; расхождение карты повторялось на тике ~65300).
+/// В сессии перемешивание не зависит ни от момента, ни от прежнего порядка: клетки упорядочиваются по координатам и
+/// перемешиваются своим генератором с зерном из номера зоны и числа клеток — общий Rand не тратится, порядок у всех
+/// игроков одинаков, где бы ни случилось первое чтение.
 /// </summary>
-[HarmonyPatch(typeof(Zone), nameof(Zone.Cells), MethodType.Getter)]
-internal static class Patch_Zone_Cells_NoShuffleInInterface
+internal static class StableCellShuffle
 {
+    private static readonly System.Comparison<IntVec3> ByCoord = (a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x);
+
+    internal static void Shuffle(List<IntVec3> cells, int id, int salt)
+    {
+        cells.Sort(ByCoord);
+        Rand.PushState(Gen.HashCombineInt(Gen.HashCombineInt(id, cells.Count), salt));
+        try { cells.Shuffle(); }
+        finally { Rand.PopState(); }
+    }
+}
+
+[HarmonyPatch(typeof(Zone), nameof(Zone.Cells), MethodType.Getter)]
+internal static class Patch_Zone_Cells_StableShuffle
+{
+    private static readonly AccessTools.FieldRef<Zone, bool> shuffled = AccessTools.FieldRefAccess<Zone, bool>("cellsShuffled");
+
     private static bool Prefix(Zone __instance, ref List<IntVec3> __result)
     {
-        if (!SimUi.Interface)
+        if (!PerMapSim.Enabled)
         {
             return true;
+        }
+        if (!shuffled(__instance))
+        {
+            StableCellShuffle.Shuffle(__instance.cells, __instance.ID, 0x5A0E);
+            shuffled(__instance) = true;
         }
         __result = __instance.cells;
         return false;
@@ -44,15 +66,22 @@ internal static class Patch_Zone_Cells_NoShuffleInInterface
 
 /// <summary>То же для планов (Plan.Cells).</summary>
 [HarmonyPatch(typeof(Plan), nameof(Plan.Cells), MethodType.Getter)]
-internal static class Patch_Plan_Cells_NoShuffleInInterface
+internal static class Patch_Plan_Cells_StableShuffle
 {
     private static readonly AccessTools.FieldRef<Plan, List<IntVec3>> cells = AccessTools.FieldRefAccess<Plan, List<IntVec3>>("cells");
+    private static readonly AccessTools.FieldRef<Plan, bool>? shuffled = AccessTools.FieldRefAccess<Plan, bool>("cellsShuffled");
+    private static readonly AccessTools.FieldRef<Plan, int> id = AccessTools.FieldRefAccess<Plan, int>("ID");
 
     private static bool Prefix(Plan __instance, ref List<IntVec3> __result)
     {
-        if (!SimUi.Interface)
+        if (!PerMapSim.Enabled || shuffled == null)
         {
             return true;
+        }
+        if (!shuffled(__instance))
+        {
+            StableCellShuffle.Shuffle(cells(__instance), id(__instance), 0x91A7);
+            shuffled(__instance) = true;
         }
         __result = cells(__instance);
         return false;
