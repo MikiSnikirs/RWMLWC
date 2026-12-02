@@ -22,6 +22,9 @@ public sealed class RwmlwcMod : Mod
     {
         Settings = GetSettings<RwmlwcSettings>();
         HarmonyInstance = new Harmony(ProtocolInfo.ModId);
+        // До своих патчей: если CE упал при загрузке на 1.7, он перезагружается здесь (Compat/CombatExtendedWaylithFix).
+        try { RWMLWC.Client.Compat.CombatExtendedWaylithFix.Apply(HarmonyInstance); }
+        catch (System.Exception ex) { Log.Error("[RWMLWC] исправление Combat Extended: " + ex); }
         HarmonyInstance.PatchAll(typeof(RwmlwcMod).Assembly);
 
         Log.Message($"[RWMLWC] загружен, протокол v{ProtocolInfo.ProtocolVersion}");

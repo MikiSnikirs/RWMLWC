@@ -253,6 +253,107 @@ public static class UiGapSync
         result = true;
         return false;
     }
+
+    // ---------- порядок колонистов на панели (ColonistBar.Reorder) ----------
+
+    /// <summary>Номера порядка колонистов: "id:порядок,id:порядок".</summary>
+    public static void SetDisplayOrders(string spec)
+    {
+        foreach (string part in spec.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            int c = part.IndexOf(':');
+            if (c <= 0) continue;
+            int id = int.Parse(part.Substring(0, c), CultureInfo.InvariantCulture);
+            int order = int.Parse(part.Substring(c + 1), CultureInfo.InvariantCulture);
+            if (ValueCodec.FindThingAnywhere(id) is Pawn p && p.playerSettings != null) p.playerSettings.displayOrder = order;
+        }
+        Find.ColonistBar?.MarkColonistsDirty();
+        TestAutomation.Note("uigap: display order " + spec);
+    }
+
+    internal static Dictionary<Pawn, int> DisplayOrders() =>
+        (Find.ColonistBar?.Entries ?? new List<ColonistBar.Entry>()).Where(e => e.pawn?.playerSettings != null)
+            .Select(e => e.pawn).Distinct().ToDictionary(p => p, p => p.playerSettings.displayOrder);
+
+    // Перестановка уже сделана у себя: изменённые номера — командой, у себя вернуть прежние.
+    internal static void CaptureReorder(Dictionary<Pawn, int> before)
+    {
+        var changed = before.Where(kv => kv.Key.playerSettings.displayOrder != kv.Value).ToList();
+        if (changed.Count == 0) return;
+        string spec = string.Join(",", changed.Select(kv => kv.Key.thingIDNumber + ":" + kv.Key.playerSettings.displayOrder));
+        foreach (var kv in changed) kv.Key.playerSettings.displayOrder = kv.Value;
+        SetDisplayOrders(spec); // перехват MethodCommands: команда
+    }
+
+    // ---------- «скрыть задание» (MainTabWindow_Quests.DoDismissButton) ----------
+
+    public static void SetQuestDismissed(int questId, bool dismissed, bool hidden)
+    {
+        Quest? q = Find.QuestManager.QuestsListForReading.Find(x => x.id == questId);
+        if (q == null) return;
+        q.dismissed = dismissed;
+        foreach (Quest sub in q.GetSubquests()) sub.dismissed = dismissed;
+        q.hiddenInUI = hidden;
+        TestAutomation.Note($"uigap: quest {questId} dismissed={dismissed} hidden={hidden}");
+    }
+
+    internal static void CaptureQuestDismiss(Quest q, bool dismissed, bool hidden)
+    {
+        if (q.dismissed == dismissed && q.hiddenInUI == hidden) return;
+        bool nowDismissed = q.dismissed, nowHidden = q.hiddenInUI;
+        q.dismissed = dismissed;
+        foreach (Quest sub in q.GetSubquests()) sub.dismissed = dismissed;
+        q.hiddenInUI = hidden;
+        SetQuestDismissed(q.id, nowDismissed, nowHidden); // перехват MethodCommands: команда
+    }
+
+    // ---------- цвет механоидов (MainTabWindow_Mechs → Faction.AllegianceColor) ----------
+
+    public static void SetMechColor(float r, float g, float b)
+    {
+        Find.FactionManager.OfPlayer.AllegianceColor = new UnityEngine.Color(r, g, b);
+        foreach (Pawn mech in MechanitorUtility.MechsInPlayerFaction()) PortraitsCache.SetDirty(mech);
+        TestAutomation.Note($"uigap: mech color {r:0.###},{g:0.###},{b:0.###}");
+    }
+
+    // ---------- реформа идеологии (Dialog_ReformIdeo → IdeoDevelopmentUtility.ApplyChangesToIdeo) ----------
+
+    /// <summary>Новая идеология из окна реформы — XML (Scribe), у всех загружается и применяется к прежней.</summary>
+    public static void ReformIdeo(Ideo ideo, string packedXml)
+    {
+        string xml = Unpack(packedXml);
+        TestAutomation.Note($"uigap: ideo reform xml {xml.Length} chars, packed {packedXml.Length}");
+        Ideo? newIdeo = RWMLWC.Client.Sim.MapEvents.LoadExposable<Ideo>(xml, "идеология реформы");
+        if (newIdeo == null) return;
+        IdeoDevelopmentUtility.ApplyChangesToIdeo(ideo, newIdeo);
+        SharedWindows.CloseMatching(w => w is Dialog_ReformIdeo);
+        TestAutomation.Note($"uigap: ideo {ideo.id} reformed, name {ideo.name}, precepts {ideo.PreceptsListForReading.Count}");
+    }
+
+    // Идеология с модами в XML — больше 64 КБ (предел строки команды): сжатие и base64.
+    private static string Pack(string text)
+    {
+        using var ms = new System.IO.MemoryStream();
+        using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal))
+        {
+            byte[] b = Encoding.UTF8.GetBytes(text);
+            z.Write(b, 0, b.Length);
+        }
+        return Convert.ToBase64String(ms.ToArray());
+    }
+
+    private static string Unpack(string packed)
+    {
+        using var z = new System.IO.Compression.GZipStream(new System.IO.MemoryStream(Convert.FromBase64String(packed)), System.IO.Compression.CompressionMode.Decompress);
+        using var rd = new System.IO.StreamReader(z, Encoding.UTF8);
+        return rd.ReadToEnd();
+    }
+
+    internal static bool CaptureReform(Ideo ideo, Ideo newIdeo)
+    {
+        ReformIdeo(ideo, Pack(Scribe.saver.DebugOutputFor(newIdeo))); // перехват MethodCommands: команда
+        return false;
+    }
 }
 
 // PreOpen/PostClose этих окон не переопределены (или переопределены с вызовом базового) — патч на Window, с проверкой типа.
@@ -297,4 +398,47 @@ internal static class Patch_CaravanGear_ToInventory
 internal static class Patch_EnterPortal_TryAccept
 {
     private static bool Prefix(Dialog_EnterPortal __instance, ref bool __result) => !CommandBus.CaptureActive || UiGapSync.CapturePortal(__instance, ref __result);
+}
+
+
+[HarmonyPatch(typeof(ColonistBar), nameof(ColonistBar.Reorder))]
+internal static class Patch_ColonistBar_Reorder
+{
+    private static void Prefix(ref Dictionary<Pawn, int>? __state) => __state = CommandBus.CaptureActive ? UiGapSync.DisplayOrders() : null;
+    private static void Postfix(Dictionary<Pawn, int>? __state) { if (__state != null) UiGapSync.CaptureReorder(__state); }
+}
+
+[HarmonyPatch(typeof(MainTabWindow_Quests), "DoDismissButton")]
+internal static class Patch_Quests_Dismiss
+{
+    private static readonly AccessTools.FieldRef<MainTabWindow_Quests, Quest> Selected = AccessTools.FieldRefAccess<MainTabWindow_Quests, Quest>("selected");
+
+    private static void Prefix(MainTabWindow_Quests __instance, ref (Quest? q, bool dismissed, bool hidden) __state)
+    {
+        Quest? q = CommandBus.CaptureActive ? Selected(__instance) : null;
+        __state = (q, q?.dismissed ?? false, q?.hiddenInUI ?? false);
+    }
+
+    private static void Postfix((Quest? q, bool dismissed, bool hidden) __state)
+    {
+        if (__state.q != null) UiGapSync.CaptureQuestDismiss(__state.q, __state.dismissed, __state.hidden);
+    }
+}
+
+[HarmonyPatch(typeof(Faction), nameof(Faction.AllegianceColor), MethodType.Setter)]
+internal static class Patch_Faction_AllegianceColor
+{
+    // Только из интерфейса (окно выбора цвета на вкладке «Механоиды»); у себя цвет поменяется при исполнении команды.
+    private static bool Prefix(Faction __instance, UnityEngine.Color value)
+    {
+        if (!CommandBus.CaptureActive || !__instance.IsPlayer || (UnityEngine.Event.current == null && !MethodCommands.ForceUi)) return true;
+        UiGapSync.SetMechColor(value.r, value.g, value.b); // перехват MethodCommands: команда
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(IdeoDevelopmentUtility), nameof(IdeoDevelopmentUtility.ApplyChangesToIdeo))]
+internal static class Patch_IdeoReform_Apply
+{
+    private static bool Prefix(Ideo ideo, Ideo newIdeo) => !CommandBus.CaptureActive || UiGapSync.CaptureReform(ideo, newIdeo);
 }
