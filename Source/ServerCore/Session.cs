@@ -559,6 +559,8 @@ public sealed class Session
         {
             reason = RejectReason.ModConfigMismatch;
             reject = $"моды и порядок совпадают, но настройки модов отличаются от настроек хозяина ({configDiff.Count})";
+            // В журнал сервера — какие файлы (окно у игрока их и так перечисляет): разбирать разовые отказы.
+            _log($"настройки, отличающиеся у {hello.PlayerName}: {string.Join(", ", configDiff.Take(8).Select(f => f.name))}{(configDiff.Count > 8 ? ", …" : "")}");
             configReject = ModConfigPack.Pack(configDiff);
         }
 
