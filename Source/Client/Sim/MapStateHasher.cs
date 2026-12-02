@@ -43,6 +43,42 @@ public static class MapStateHasher
 
     private static readonly System.Predicate<Thing> IsPresentationOnly = thing => thing is Mote;
 
+    // Хеши вещей последнего Compute (по возрастанию номера): номер, хеш строки, shortHash типа.
+    internal static readonly List<int> lastRowIds = new List<int>();
+    internal static readonly List<ulong> lastRowHashes = new List<ulong>();
+    internal static readonly List<int> lastRowDefs = new List<int>();
+
+    // Таблицы вещей на последних тиках проверки (по карте): отчёт кладёт таблицу за тик из уведомления о расхождении,
+    // и по двум отчётам видно, какие именно вещи разошлись (как дампы кадра в Photon Quantum).
+    private static readonly Dictionary<int, List<(int tick, int[] ids, ulong[] rows, int[] defs)>> thingHistory = new();
+    private const int ThingHistoryDepth = 12;
+
+    /// <summary>Запомнить таблицу вещей карты (из только что выполненного Compute этой карты) на тике проверки.</summary>
+    public static void RecordThings(Map map, int tick)
+    {
+        if (!thingHistory.TryGetValue(map.uniqueID, out var list)) thingHistory[map.uniqueID] = list = new();
+        list.Add((tick, lastRowIds.ToArray(), lastRowHashes.ToArray(), lastRowDefs.ToArray()));
+        if (list.Count > ThingHistoryDepth) list.RemoveAt(0);
+    }
+
+    /// <summary>Таблица вещей «номер;тип;хеш» на тике проверки; null — нет такого тика.</summary>
+    public static string? ThingsAt(int mapId, int tick)
+    {
+        if (!thingHistory.TryGetValue(mapId, out var list)) return null;
+        foreach (var e in list)
+        {
+            if (e.tick != tick) continue;
+            var sb = new StringBuilder(e.ids.Length * 28);
+            for (int i = 0; i < e.ids.Length; i++)
+            {
+                ThingDef? d = DefDatabase<ThingDef>.GetByShortHash((ushort)e.defs[i]);
+                sb.Append(e.ids[i]).Append(';').Append(d?.defName ?? e.defs[i].ToString()).Append(';').Append(e.rows[i].ToString("X16")).Append('\n');
+            }
+            return sb.ToString();
+        }
+        return null;
+    }
+
     public static MapStateHash Compute(Map map)
     {
         MapStateHash result = default;
@@ -60,6 +96,9 @@ public static class MapStateHasher
         Fnv64 hRot = Fnv64.Create();
         Fnv64 hStack = Fnv64.Create();
         Fnv64 hHp = Fnv64.Create();
+        lastRowIds.Clear();
+        lastRowHashes.Clear();
+        lastRowDefs.Clear();
         for (int i = 0; i < tmpThings.Count; i++)
         {
             Thing t = tmpThings[i];
@@ -67,6 +106,12 @@ public static class MapStateHasher
             int def = t.def.shortHash;
             int rot = StableRotation(t);
             int hp = t.HitPoints;
+            // v14: хеш каждой вещи (те же свойства + фракция) — для таблицы на тиках проверки, в общий хеш не входит.
+            Fnv64 row = Fnv64.Create();
+            row.Add(def); row.Add(pos.x); row.Add(pos.z); row.Add(rot); row.Add(t.stackCount); row.Add(hp); row.Add(t.Faction?.loadID ?? -1);
+            lastRowIds.Add(t.thingIDNumber);
+            lastRowHashes.Add(row.Value);
+            lastRowDefs.Add(def);
             th.Add(t.thingIDNumber);
             th.Add(def);
             th.Add(pos.x);
@@ -201,6 +246,21 @@ public static class MapStateHasher
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             sb.Append(p.thingIDNumber).Append(';').Append(p.def.defName).Append(';').Append(p.Position.x).Append(',').Append(p.Position.z)
               .Append(";dead=").Append(p.Dead).Append(";downed=").Append(p.Downed).Append(";job=").Append(p.CurJobDef?.defName ?? "-");
+            // v14: больше полей — чтобы по двум отчётам видеть, чем именно пешки различаются (в хеш не входят).
+            try
+            {
+                Verse.AI.Job? job = p.CurJob;
+                sb.Append(";target=").Append(job == null ? "-" : job.targetA.HasThing ? "#" + job.targetA.Thing.thingIDNumber : job.targetA.Cell.x + "," + job.targetA.Cell.z);
+                sb.Append(";dest=").Append(p.pather != null && p.pather.Moving ? p.pather.Destination.Cell.x + "," + p.pather.Destination.Cell.z : "-");
+                sb.Append(";faction=").Append(p.Faction?.loadID ?? -1).Append(";drafted=").Append(p.Drafted);
+                sb.Append(";mental=").Append(p.MentalStateDef?.defName ?? "-");
+                sb.Append(";carry=").Append(p.carryTracker?.CarriedThing != null ? p.carryTracker.CarriedThing.def.defName + "x" + p.carryTracker.CarriedThing.stackCount : "-");
+                sb.Append(";inv=").Append(p.inventory?.innerContainer?.Count ?? 0);
+            }
+            catch (Exception)
+            {
+                sb.Append(";extra=?");
+            }
             if (p.health != null)
             {
                 sb.Append(";hp=").Append(p.health.summaryHealth.SummaryHealthPercent.ToString("R", inv)).Append(";hediffs=");

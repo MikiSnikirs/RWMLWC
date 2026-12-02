@@ -384,6 +384,7 @@ public static class LockstepClient
                 }
             }
             TestAutomation.SessionFrame();
+            HeavyModeFrame(tickManager);
             SpeedProbe.Frame();
             if (heldSpeed >= 0 && !Holding)
             {
@@ -403,6 +404,7 @@ public static class LockstepClient
         {
             case WelcomeMessage welcome:
                 PlayerId = welcome.PlayerId;
+                CmdHashReset();
                 // Вошли: записанные настройки хоста больше не «только что записанные» (см. Dialog_SessionConfigs.OnReject).
                 if (RWMLWC.Client.Net.JoinMemory.ConfigsWritten.Count > 0) RWMLWC.Client.Net.JoinMemory.ConfigsWritten = new HashSet<string>();
                 MapAccess.NotePlayer(welcome.PlayerId);
@@ -583,6 +585,36 @@ public static class LockstepClient
     }
 
     // Команда с Tick = T исполняется, когда тик T завершён (TicksGame == T), до тика T+1.
+    // ---- v14: хеш команд общего порядка (как в OpenTTD сверяют входы рядом с состоянием) ----
+    private static ulong cmdHash = Fnv64.Create().Value;
+    private static int cmdCount;
+
+    /// <summary>С начала мира у всех одинаково: при Welcome и после загрузки общего снимка.</summary>
+    private static void CmdHashReset()
+    {
+        cmdHash = Fnv64.Create().Value;
+        cmdCount = 0;
+    }
+
+    private static void CmdHashAdd(CommandOrderedMessage c)
+    {
+        Fnv64 h = Fnv64.Create();
+        h.Add(unchecked((int)(cmdHash >> 32)));
+        h.Add(unchecked((int)cmdHash));
+        h.Add(unchecked((int)c.Seq));
+        h.Add(c.Tick);
+        h.Add(c.PlayerId);
+        h.Add(c.Kind);
+        h.Add(c.MapId);
+        h.Add(c.Payload.Length);
+        foreach (byte b in c.Payload) h.Add(b);
+        cmdHash = h.Value;
+        cmdCount++;
+    }
+
+    /// <summary>Хеш и число исполненных команд с начала мира (для отчёта).</summary>
+    public static string CmdDigest => $"cmds={cmdHash:X16};cmdCount={cmdCount}";
+
     private static void ExecuteDueCommands(TickManager tickManager)
     {
         simulationDepth++;
@@ -596,11 +628,40 @@ public static class LockstepClient
         }
     }
 
+    private static int heavyArm = -1;
+    private static int heavyNext = -1;
+
+    /// <summary>Метка heavymode=N: просить общий снимок каждые N тиков (проверка «сохранить → загрузить», SaveLoadCheck).</summary>
+    private static void HeavyModeFrame(TickManager tickManager)
+    {
+        if (heavyArm < 0)
+        {
+            heavyArm = 0;
+            string arm = System.IO.Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "arm-determinism-run.txt");
+            if (System.IO.File.Exists(arm))
+                foreach (string l in System.IO.File.ReadAllLines(arm))
+                    if (l.StartsWith("heavymode=") && int.TryParse(l.Substring(10).Trim(), out int n) && n > 0) heavyArm = n;
+        }
+        if (heavyArm <= 0 || state != State.InSession || connection == null) return;
+        if (heavyNext < 0) heavyNext = tickManager.TicksGame + heavyArm;
+        if (tickManager.TicksGame < heavyNext) return;
+        heavyNext = tickManager.TicksGame + heavyArm;
+        TestAutomation.Note($"heavymode: asking for a common snapshot at tick {tickManager.TicksGame}");
+        connection.Send(new CommandMessage
+        {
+            ClientSeq = nextClientSeq++,
+            MapId = ProtocolIds.WorldMapId,
+            Kind = RequestSnapshotKind,
+            Required = PermissionLevel.Observer,
+        });
+    }
+
     private static void ExecuteDueCommandsCore(TickManager tickManager)
     {
         while (pendingCommands.Count > 0 && pendingCommands.Peek().Tick <= tickManager.TicksGame && state == State.InSession)
         {
             CommandOrderedMessage command = pendingCommands.Dequeue();
+            CmdHashAdd(command);
             if (command.Kind == LocalSpeedKind)
             {
                 ApplySimSpeed(tickManager, command.Payload.Length > 0 ? command.Payload[0] : (byte)0);
@@ -797,6 +858,7 @@ public static class LockstepClient
         if (!PerMapSim.Split)
         {
             // v13: снимок сжимается и шлётся в фоне (разница с общей основой, если сервер её назвал); сами сразу грузимся.
+            SaveLoadCheck.Before(tickManager.TicksGame); // проверка «сохранить → загрузить»: сравним после загрузки
             byte[] raw = GameSnapshot.TakeRaw(out GameSnapshot.Stats rawStats);
             int tick = tickManager.TicksGame;
             SendSnapshotInBackground(expectedSnapshotId, raw, tick, WorldSnapshotOrder.BaseSnapshotId(request.Payload),
@@ -1141,7 +1203,8 @@ public static class LockstepClient
     {
         if (chunk.MapId == ProtocolIds.BugReportMapId)
         {
-            return; // отчёт об ошибке — только для сервера
+            RWMLWC.Client.SessionView.BugReport.OnForwardedChunk(chunk); // v14: отчёт другого игрока, переслал сервер
+            return;
         }
         if (chunk.MapId <= SplitColonies.BundleMapBase)
         {
@@ -1290,6 +1353,8 @@ public static class LockstepClient
         holdClock.Restart();
         connection?.Send(new SnapshotAppliedMessage { SnapshotId = expectedSnapshotId, Tick = tickManager.TicksGame });
         TestAutomation.Note($"lockstep: snapshot loaded, tick {tickManager.TicksGame}, serverTick={tickUpTo}, perMapSim={PerMapSim.Enabled}");
+        CmdHashReset();
+        SaveLoadCheck.After(tickManager.TicksGame);
         RWMLWC.Client.SessionView.BugReport.SendDeferred(); // отчёт о расхождении — после перезагрузки, не вместо снимка
         // Скорость — та, что была в мире на момент снимка; на паузе остаёмся на паузе, пока кто-то её не снимет.
         // Но паузу, которую держало окно (принудительная пауза: «Разделить караван», торговля…), загрузка не
@@ -1448,11 +1513,24 @@ public static class LockstepClient
             message.Parts.Add(new HashPart("things", hash.things));
             message.Parts.Add(new HashPart("pawns", hash.pawns));
             message.Parts.Add(new HashPart("rand", hash.rand));
+            // v14: свойства вещей по отдельности (в общий хеш не входят) — сервер пишет, какие разошлись.
+            message.Parts.Add(new HashPart("thingCount", (ulong)hash.thingCount));
+            message.Parts.Add(new HashPart("thingIds", hash.thingIds));
+            message.Parts.Add(new HashPart("thingDefs", hash.thingDefs));
+            message.Parts.Add(new HashPart("thingPos", hash.thingPos));
+            message.Parts.Add(new HashPart("thingStack", hash.thingStack));
+            message.Parts.Add(new HashPart("thingHp", hash.thingHp));
+            message.Parts.Add(new HashPart("pawnCount", (ulong)hash.pawnCount));
             conn.Send(message);
+            MapStateHasher.RecordThings(maps[i], tick); // таблица вещей этого Compute — для отчёта о расхождении
             MapStateHasher.RecordPawns(maps[i], tick); // для отчёта о расхождении — у всех на этом же тике
         }
         // Уровень мира (T-073): карта, которая есть только у одного игрока, ни с чем выше не сравнится.
-        conn.Send(new MapHashMessage { MapId = ProtocolIds.WorldMapId, Tick = tick, Total = WorldStateHasher.Compute() });
+        var world = new MapHashMessage { MapId = ProtocolIds.WorldMapId, Tick = tick, Total = WorldStateHasher.Compute() };
+        // v14: команды общего порядка — в общий хеш не входят; при расхождении видно, разошлись ли входы или симуляция.
+        world.Parts.Add(new HashPart("cmds", cmdHash));
+        world.Parts.Add(new HashPart("cmdCount", (ulong)cmdCount));
+        conn.Send(world);
     }
 
     /// <summary>Причина последнего отказа сервера (текст для игрока); пусто — отказа не было. Сбрасывается в <c>Connect</c>.</summary>

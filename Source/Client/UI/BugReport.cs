@@ -26,6 +26,33 @@ public static class BugReport
     /// <summary>Собрать, сохранить у себя и отправить на сервер. Возвращает путь локальной копии.</summary>
     private static byte[]? deferred;
 
+    // v14: отчёты других игроков, которые переслал сервер (в куске Tick — номер игрока).
+    private static readonly Dictionary<(int from, int id), byte[]?[]> forwarded = new();
+
+    public static void OnForwardedChunk(SnapshotChunkMessage chunk)
+    {
+        try
+        {
+            if (chunk.ChunkCount <= 0 || chunk.ChunkCount > 512 || chunk.ChunkIndex < 0 || chunk.ChunkIndex >= chunk.ChunkCount) return;
+            var key = (chunk.Tick, chunk.SnapshotId);
+            if (!forwarded.TryGetValue(key, out byte[]?[]? parts) || parts.Length != chunk.ChunkCount)
+                forwarded[key] = parts = new byte[]?[chunk.ChunkCount];
+            parts[chunk.ChunkIndex] = chunk.Data;
+            if (parts.Any(p => p == null)) return;
+            forwarded.Remove(key);
+            byte[] zip = parts.SelectMany(p => p!).ToArray();
+            string dir = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "bugreports");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, $"from-player{chunk.Tick}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.zip");
+            File.WriteAllBytes(path, zip);
+            TestAutomation.Note($"bugreport: received report of player {chunk.Tick}, {zip.Length} bytes, {path}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] отчёт другого игрока не сохранён: " + ex.Message);
+        }
+    }
+
     /// <summary>Отправить отчёт, отложенный до конца общей перезагрузки (зовёт LockstepClient после загрузки снимка).</summary>
     public static void SendDeferred()
     {
@@ -105,7 +132,9 @@ public static class BugReport
                     AddFileTail(zip, Path.GetFileName(hash), hash);
                 }
             }
-            AddText(zip, "state.txt", StateDigest());
+            AddText(zip, "state.txt", StateDigest() + "\n" + LockstepClient.CmdDigest + "\n");
+            // v14: последняя проверка «сохранить → загрузить» (если этот игрок отдавал общий снимок).
+            if (RWMLWC.Client.Sim.SaveLoadCheck.LastReport.Length > 0) AddText(zip, "saveload-check.txt", RWMLWC.Client.Sim.SaveLoadCheck.LastReport);
             // T-087: вызовы Rand последних ~400 тиков перед расхождением (сравнение — tools/compare_randring.py).
             if (Current.Game != null && RWMLWC.Client.Sim.RandRing.Count > 0)
             {
@@ -128,6 +157,9 @@ public static class BugReport
                         int at = LockstepClient.DesyncHashTick;
                         string? atDump = at >= 0 ? MapStateHasher.PawnsAt(map.uniqueID, at) : null;
                         if (atDump != null) AddText(zip, $"pawns-at-{at}-map{map.uniqueID}.txt", atDump);
+                        // v14: таблица вещей на том же тике — какие именно вещи разошлись (tools/compare_bugreports.py).
+                        string? thingsAt = at >= 0 ? MapStateHasher.ThingsAt(map.uniqueID, at) : null;
+                        if (thingsAt != null) AddText(zip, $"things-at-{at}-map{map.uniqueID}.txt", thingsAt);
                     }
                     catch (Exception ex)
                     {
