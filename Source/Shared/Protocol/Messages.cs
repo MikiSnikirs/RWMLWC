@@ -120,11 +120,21 @@ public static class ProtocolIds
 /// </summary>
 public static class WorldSnapshotOrder
 {
-    public static byte[] Encode(int senderPlayerId)
+    /// <param name="baseSnapshotId">v13: общий снимок, который применили все игроки с миром (0 — нет): отдающий может
+    /// прислать разницу с ним вместо всего мира.</param>
+    public static byte[] Encode(int senderPlayerId, int baseSnapshotId = 0)
     {
         var w = new PacketWriter();
         w.WriteInt32(senderPlayerId);
+        w.WriteInt32(baseSnapshotId);
         return w.ToArray();
+    }
+
+    /// <summary>Номер общего снимка-основы для разницы; 0 — основы нет, нужен весь мир.</summary>
+    public static int BaseSnapshotId(byte[]? payload)
+    {
+        if (payload == null || payload.Length < 8) return 0;
+        return System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(4));
     }
 
     /// <summary>Номер отдающего или null, если назначения нет.</summary>
@@ -694,6 +704,8 @@ public enum NoticeCode : ushort
     /// снимка (SnapshotId); снимок снимается с мира в той же точке общего порядка (все ждущие стоят на ней).
     /// </summary>
     SnapshotTakeOver = 5,
+    /// <summary>Сервер отключает игрока (команда kick): клиент не переподключается сам. Старые клиенты покажут текст.</summary>
+    Kicked = 6,
 }
 
 /// <summary>Сервер → клиенту: предупреждение или сведение для показа игроку; соединение не рвёт.</summary>
@@ -747,7 +759,10 @@ public sealed class SnapshotAppliedMessage : Message
 /// <paramref name="Color"/> — цвет игрока 0xRRGGBB (v5); 0 — ещё не выбран.
 /// <paramref name="Idle"/> — игрок в сети, но отошёл (v6): его скорость не учитывается.
 /// </summary>
-public readonly record struct PlayerInfo(int PlayerId, string Name, bool Online, int PingMs, int Color = PlayerColors.None, bool Idle = false);
+/// <param name="BehindMs">v13: насколько игрок отстаёт от часов сервера, мс игры (-1 — неизвестно, не в сети или без мира).</param>
+/// <param name="HoldsClock">v13: часы сервера сейчас ждут этого игрока (он самый медленный и упёрся в max_lead).</param>
+public readonly record struct PlayerInfo(int PlayerId, string Name, bool Online, int PingMs, int Color = PlayerColors.None, bool Idle = false,
+    int BehindMs = -1, bool HoldsClock = false);
 
 /// <summary>
 /// Сервер → клиентам: состав сессии (v3). Все игроки, которые когда-либо входили, по возрастанию номера:
@@ -773,15 +788,17 @@ public sealed class PlayersMessage : Message
             w.WriteInt32(p.PingMs);
             w.WriteInt32(p.Color);
             w.WriteBool(p.Idle);
+            w.WriteInt32(p.BehindMs);
+            w.WriteBool(p.HoldsClock);
         }
     }
 
     internal static PlayersMessage Read(ref PacketReader r)
     {
         var msg = new PlayersMessage();
-        int n = r.ReadCount(ProtocolLimits.MaxPlayersInList, 18);
+        int n = r.ReadCount(ProtocolLimits.MaxPlayersInList, 23);
         for (int i = 0; i < n; i++)
-            msg.Players.Add(new PlayerInfo(r.ReadInt32(), r.ReadString(), r.ReadBool(), r.ReadInt32(), r.ReadInt32(), r.ReadBool()));
+            msg.Players.Add(new PlayerInfo(r.ReadInt32(), r.ReadString(), r.ReadBool(), r.ReadInt32(), r.ReadInt32(), r.ReadBool(), r.ReadInt32(), r.ReadBool()));
         return msg;
     }
 }

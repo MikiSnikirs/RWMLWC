@@ -24,13 +24,34 @@ public static class BugReport
     private static int nextId = (int)(DateTime.UtcNow.Ticks & 0x3FFFFFFF);
 
     /// <summary>Собрать, сохранить у себя и отправить на сервер. Возвращает путь локальной копии.</summary>
-    public static string Submit(string userText, bool withThingDumps = false)
+    private static byte[]? deferred;
+
+    /// <summary>Отправить отчёт, отложенный до конца общей перезагрузки (зовёт LockstepClient после загрузки снимка).</summary>
+    public static void SendDeferred()
+    {
+        byte[]? zip = deferred;
+        deferred = null;
+        if (zip == null) return;
+        bool sent = Send(zip);
+        TestAutomation.Note($"bugreport: deferred {zip.Length} bytes, sent={sent}");
+    }
+
+    public static string Submit(string userText, bool withThingDumps = false, bool deferSend = false)
     {
         byte[] zip = Collect(userText, withThingDumps, out string stamp);
         string dir = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "bugreports");
         Directory.CreateDirectory(dir);
         string local = Path.Combine(dir, $"bugreport-{stamp}.zip");
         File.WriteAllBytes(local, zip);
+        // Отчёт о расхождении собирается до перезагрузки, а отправляется после неё: иначе 0,5–6 МБ отчёта шли по каналу
+        // игрока одновременно с общим снимком.
+        if (deferSend)
+        {
+            deferred = zip;
+            Log.Message($"[RWMLWC] отчёт об ошибке: {zip.Length} байт, сохранён {local}, отправка — после перезагрузки");
+            TestAutomation.Note($"bugreport: {zip.Length} bytes, local {local}, send deferred");
+            return local;
+        }
         bool sent = Send(zip);
         Log.Message($"[RWMLWC] отчёт об ошибке: {zip.Length} байт, сохранён {local}, на сервер {(sent ? "отправлен" : "не отправлен (нет связи)")}");
         TestAutomation.Note($"bugreport: {zip.Length} bytes, local {local}, sent={sent}");
@@ -162,7 +183,7 @@ public static class BugReport
         lastAuto = DateTime.UtcNow;
         try
         {
-            Submit($"(автоматически) сервер заметил расхождение, тик {tick}", withThingDumps: true);
+            Submit($"(автоматически) сервер заметил расхождение, тик {tick}", withThingDumps: true, deferSend: true);
         }
         catch (Exception ex)
         {

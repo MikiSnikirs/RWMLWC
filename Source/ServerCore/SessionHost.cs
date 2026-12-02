@@ -18,6 +18,7 @@ public sealed class SessionHost
 
     private readonly Session _session;
     private readonly ConcurrentQueue<IConnection> _incoming = new();
+    private int _accepted;
 
     public SessionHost(Session session) => _session = session;
 
@@ -47,7 +48,12 @@ public sealed class SessionHost
                 // Исключение в одном проходе (испорченное сообщение, ошибка в обработчике) не должно ронять весь сервер.
                 try
                 {
-                    while (_incoming.TryDequeue(out IConnection? c)) _session.Accept(c);
+                    while (_incoming.TryDequeue(out IConnection? c))
+                    {
+                        // Проверки: задержка ответов сервера всем, кроме первого подключившегося (RWMLWC_TEST_DELAY_MS).
+                        int delayMs = DelayedConnection.TestDelayMs;
+                        _session.Accept(delayMs > 0 && _accepted++ > 0 ? new DelayedConnection(c, TimeSpan.FromMilliseconds(delayMs)) : c);
+                    }
                     while (_actions.TryDequeue(out Action<Session>? a)) a(_session);
                     _session.Pump();
                 }

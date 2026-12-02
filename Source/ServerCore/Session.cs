@@ -205,6 +205,9 @@ public sealed class Session
         /// </summary>
         public bool HasWorld { get; internal set; }
 
+        /// <summary>Последний общий снимок, который игрок применил (v13: основа разницы); 0 — не было.</summary>
+        public int LastSnapshotId { get; internal set; }
+
         /// <summary>До какого тика игрок точно дошёл: Welcome с миром, SnapshotApplied, последний присланный хеш.</summary>
         public int LastTick { get; internal set; }
 
@@ -420,11 +423,34 @@ public sealed class Session
         return true;
     }
 
+    /// <summary>Игрок, которого сейчас ждут часы (самый медленный упёрся в отрыв); 0 — никого.</summary>
+    private int _clockHolder;
+
+    /// <summary>Последняя измеренная скорость часов, тиков/с (-1 — не измерена).</summary>
+    private double _lastRate = -1;
+
+    /// <summary>Насколько игрок отстаёт от часов, мс игры; -1 — не в сети, без мира или скорость неизвестна.</summary>
+    private int BehindMs(Player p)
+    {
+        if (!p.Online || !p.HasWorld) return -1;
+        double tps = _lastRate > 0 ? _lastRate : TicksPerSecondAtSpeed1 * SpeedMultiplier[Math.Max(Speed, (byte)1)];
+        return (int)Math.Min(int.MaxValue, Math.Max(0, TickUpTo - p.LastTick) * 1000.0 / tps);
+    }
+
+    /// <summary>
+    /// Разрешение тикать рассылается не чаще раза в столько мс (кроме смены скорости). Было — каждый проход (10 мс):
+    /// по сообщению на игрока 100 раз в секунду. Клиент держит запас ~60 мс (ровный темп), этого хватает.
+    /// </summary>
+    public const int TickBroadcastMs = 30;
+    private double _lastTickSentMs = double.NegativeInfinity;
+    private int _lastSentTickUpTo = int.MinValue;
+
     private PlayersMessage BuildPlayers()
     {
         var msg = new PlayersMessage();
         foreach (Player p in _players)
-            msg.Players.Add(new PlayerInfo(p.Id, p.Name, p.Online, p.Online ? p.Connection.RoundTripMs : -1, p.Color, p.Online && p.Idle));
+            msg.Players.Add(new PlayerInfo(p.Id, p.Name, p.Online, p.Online ? p.Connection.RoundTripMs : -1, p.Color, p.Online && p.Idle,
+                BehindMs(p), p.Online && p.Id == _clockHolder));
         return msg;
     }
 
@@ -453,7 +479,8 @@ public sealed class Session
         if (_clockMs - _lastPlayersRefreshMs >= ProtocolLimits.PlayersRefreshMs)
         {
             _lastPlayersRefreshMs = _clockMs;
-            string pings = string.Join(",", _players.Select(p => p.Online ? p.Connection.RoundTripMs : -1));
+            // v13: и отставание (с шагом 250 мс), и кого ждут часы.
+            string pings = string.Join(",", _players.Select(p => p.Online ? p.Connection.RoundTripMs + "/" + BehindMs(p) / 250 : "-1")) + "|" + _clockHolder;
             if (pings != _lastPings)
             {
                 _lastPings = pings;
@@ -470,23 +497,30 @@ public sealed class Session
             _tickAccumulator -= whole;
             int target = TickUpTo + whole;
             // Не уходить вперёд от самого медленного игрока с миром больше чем на MaxLeadTicks (T-066) / MaxLeadMs.
-            int maxLead = EffectiveLead(ClockRate());
+            _lastRate = ClockRate();
+            int maxLead = EffectiveLead(_lastRate);
+            _clockHolder = 0;
             if (maxLead > 0)
             {
                 int slowest = int.MaxValue;
+                Player? slowestPlayer = null;
                 foreach (Player p in _players)
-                    if (p.Online && p.HasWorld && p.LastTick < slowest) slowest = p.LastTick;
+                    if (p.Online && p.HasWorld && p.LastTick < slowest) { slowest = p.LastTick; slowestPlayer = p; }
                 if (slowest != int.MaxValue && target > slowest + maxLead)
                 {
                     target = Math.Max(TickUpTo, slowest + maxLead);
                     _tickAccumulator = 0; // не копим «долг»: после отставания часы не рвутся вперёд
+                    _clockHolder = slowestPlayer?.Id ?? 0;
                 }
             }
             TickUpTo = target;
         }
-        if (TickUpTo != before || Speed != _lastSentSpeed)
+        if (Speed == 0) _clockHolder = 0;
+        if (Speed != _lastSentSpeed || (TickUpTo != _lastSentTickUpTo && _clockMs - _lastTickSentMs >= TickBroadcastMs))
         {
             _lastSentSpeed = Speed;
+            _lastSentTickUpTo = TickUpTo;
+            _lastTickSentMs = _clockMs;
             Broadcast(new TickMessage { TickUpTo = TickUpTo, Speed = Speed });
         }
     }
@@ -745,6 +779,7 @@ public sealed class Session
                 _log($"игрок {player.Id}: снимок {applied.SnapshotId} применён, тик {applied.Tick}");
                 player.HasWorld = true;
                 player.LastTick = Math.Max(player.LastTick, applied.Tick);
+                player.LastSnapshotId = applied.SnapshotId;
                 break;
 
             case SpeedRequestMessage s:
@@ -983,6 +1018,9 @@ public sealed class Session
         }
     }
 
+    /// <summary>Первый байт снимка-разницы (v13); полный снимок — 1.</summary>
+    public const byte DeltaSnapshotFormat = 2;
+
     private void CollectWorldSnapshot(Player player, SnapshotChunkMessage chunk)
     {
         var key = (player.Id, chunk.SnapshotId);
@@ -1012,6 +1050,11 @@ public sealed class Session
         if (++a.Received < a.Chunks.Length) return;
 
         _assemblies.Remove(key);
+        if (a.Chunks.Length > 0 && a.Chunks[0] is { Length: > 0 } first && first[0] == DeltaSnapshotFormat)
+        {
+            _log($"игрок {player.Id}: снимок {chunk.SnapshotId} — разница с прошлым общим снимком ({a.Bytes} байт), копией мира не сохраняется");
+            return;
+        }
         byte[] data = new byte[a.Bytes];
         int offset = 0;
         foreach (byte[]? part in a.Chunks)
@@ -1218,6 +1261,14 @@ public sealed class Session
         }
         long seq = _nextSeq++;
         _lastWorldSnapshotTick = TickUpTo;
+        // v13: лечение расхождения (просящего нет), и все в сети с миром применили один и тот же общий снимок —
+        // отдающий может прислать разницу с ним (в ~10 раз меньше). Входящему нужен весь мир.
+        int baseId = 0;
+        if (requester == null && sender != ServerPlayerId)
+        {
+            var bases = _players.Where(p => p.Online && p.HasWorld).Select(p => p.LastSnapshotId).Distinct().ToList();
+            if (bases.Count == 1 && bases[0] > 0) baseId = bases[0];
+        }
         Broadcast(new CommandOrderedMessage
         {
             Seq = seq,
@@ -1226,7 +1277,7 @@ public sealed class Session
             ClientSeq = clientSeq,
             MapId = ProtocolIds.WorldMapId,
             Kind = RequestWorldSnapshotKind,
-            Payload = WorldSnapshotOrder.Encode(sender),
+            Payload = WorldSnapshotOrder.Encode(sender, baseId),
         });
         _log($"общий снимок #{seq} ({why}): отдаёт {(sender == ServerPlayerId ? "сервер" : "игрок " + sender)}");
         _snapshotRound = sender == ServerPlayerId ? null : new SnapshotRound { Seq = seq, Sender = sender };
@@ -1453,6 +1504,7 @@ public sealed class Session
         Player? p = _players.FirstOrDefault(x => x.Id == playerId && x.Online);
         if (p == null) return false;
         _log($"игрок {p.Id} «{p.Name}» отключён: {reason}");
+        p.Connection.Send(new NoticeMessage { Code = NoticeCode.Kicked, Text = "вас отключил сервер: " + reason });
         p.Connection.Close("отключён сервером: " + reason);
         return true;
     }

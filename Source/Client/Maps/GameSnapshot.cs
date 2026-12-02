@@ -36,6 +36,27 @@ public static class GameSnapshot
             $"raw={rawBytes} bytes, packed={packedBytes} bytes ({(rawBytes > 0 ? 100.0 * packedBytes / rawBytes : 0):F1}%), save={saveMs} ms, pack={packMs} ms";
     }
 
+    /// <summary>Снять снимок текущей игры без сжатия (сжатие — отдельно, можно в фоне).</summary>
+    public static byte[] TakeRaw(out Stats stats)
+    {
+        stats = default;
+        Stopwatch sw = Stopwatch.StartNew();
+        Sim.TestAutomation.Note("snapshot: SaveGame start (" + OutName + ")");
+        GameDataSaveLoader.SaveGame(OutName);
+        Sim.TestAutomation.Note("snapshot: SaveGame done in " + sw.ElapsedMilliseconds + " ms");
+        stats.saveMs = sw.ElapsedMilliseconds;
+        byte[] raw = File.ReadAllBytes(GenFilePaths.FilePathForSavedGame(OutName));
+        stats.rawBytes = raw.Length;
+        return raw;
+    }
+
+    /// <summary>Загрузить игру из несжатого снимка (см. <see cref="Apply"/>).</summary>
+    public static void ApplyRaw(byte[] raw)
+    {
+        File.WriteAllBytes(GenFilePaths.FilePathForSavedGame(InName), raw);
+        GameDataSaveLoader.LoadGame(InName);
+    }
+
     /// <summary>Снять снимок текущей игры. Возвращает сжатые байты.</summary>
     public static byte[] Take(out Stats stats)
     {
@@ -75,6 +96,20 @@ public static class GameSnapshot
             brotli.Write(raw, 0, raw.Length);
         }
         return output.ToArray();
+    }
+
+    /// <summary>
+    /// Сжать с уровнем Brotli 0–11. Замер на мире сборки (38 МиБ): 1 — 6,33 МиБ за 46 мс; 5 — 5,58 МиБ за 361 мс;
+    /// 9 — 5,45 МиБ за 2,5 с. Распаковка любого — ~45 мс. Для фона берём 5.
+    /// </summary>
+    public static byte[] Pack(byte[] raw, int quality)
+    {
+        using var encoder = new BrotliEncoder(quality, 22);
+        byte[] dst = new byte[BrotliEncoder.GetMaxCompressedLength(raw.Length)];
+        if (encoder.Compress(raw, dst, out _, out int written, isFinalBlock: true) != System.Buffers.OperationStatus.Done) return Pack(raw);
+        byte[] result = new byte[written];
+        Buffer.BlockCopy(dst, 0, result, 0, written);
+        return result;
     }
 
     public static byte[] Unpack(byte[] packed)

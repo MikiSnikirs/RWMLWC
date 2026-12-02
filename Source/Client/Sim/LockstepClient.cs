@@ -73,6 +73,31 @@ public static class LockstepClient
     private static string playerName = "";
     private static int tickUpTo;
     private static byte serverSpeed;
+
+    /// <summary>
+    /// Скорость, которую видит симуляция (тики и команды). Меняется только в общем порядке сообщений сервера —
+    /// на одном и том же тике у всех игроков, а не в момент прихода сообщения: через интернет сообщение о смене
+    /// скорости или паузе приходит к игрокам на разных тиках (задержка), а моды читают скорость в тике
+    /// (ReGrowth 2: число луж под дождём и вызовы Rand зависят от CurTimeSpeed) — состояния расходились.
+    /// </summary>
+    private static byte simSpeed;
+
+    /// <summary>Скорость из последнего TickMessage в порядке прихода (255 — ещё не было).</summary>
+    private static byte streamSpeed = 255;
+
+    /// <summary>Вошли со своим миром без снимка: скорость симуляции — из первого TickMessage.</summary>
+    private static bool simSpeedFromNextTick;
+
+    /// <summary>Вид записи очереди «сменить скорость симуляции»: только внутри клиента, по сети не ходит.</summary>
+    private const int LocalSpeedKind = int.MinValue + 7;
+
+    private static int simulationDepth;
+
+    /// <summary>Идёт симуляция сессии: тик или исполнение команд общего порядка.</summary>
+    public static bool InSimulation => simulationDepth > 0;
+
+    /// <summary>Скорость симуляции (см. <see cref="simSpeed"/>).</summary>
+    public static TimeSpeed SimSpeed => (TimeSpeed)simSpeed;
     private static int sentSpeed = -1;
     private static bool applyingServerSpeed;
     private static int nextClientSeq = 1;
@@ -163,6 +188,9 @@ public static class LockstepClient
         LastRejectReason = RejectReason.Other;
         sentSpeed = -1;
         heldSpeed = -1;
+        streamSpeed = 255;
+        simSpeedFromNextTick = false;
+        simulationDepth = 0;
         holdClock.Reset();
         nextClientSeq = 1;
         pendingCommands.Clear();
@@ -320,10 +348,16 @@ public static class LockstepClient
         if (!conn.IsOpen)
         {
             TestAutomation.Note("lockstep: connection closed: " + conn.CloseReason);
+            LastCloseReason = conn.CloseReason ?? "";
             EndSession(); // как при выходе: SessionStopping вернёт личные настройки модов
             return false;
         }
 
+        if (snapshotSentNote is { } sentNote)
+        {
+            snapshotSentNote = null;
+            TestAutomation.Note(sentNote);
+        }
         if (state == State.Loading && gameLoadedPending && tickManager != null)
         {
             FinishSnapshotLoad(tickManager);
@@ -350,6 +384,7 @@ public static class LockstepClient
                 }
             }
             TestAutomation.SessionFrame();
+            SpeedProbe.Frame();
             if (heldSpeed >= 0 && !Holding)
             {
                 int speed = heldSpeed;
@@ -392,6 +427,7 @@ public static class LockstepClient
                 }
                 SimSession.Begin(welcome.SessionSeed);
                 state = State.InSession;
+                simSpeedFromNextTick = true;
                 joinWorldCheckPending = true;
                 holdClock.Restart();
                 TestAutomation.Note($"lockstep: Welcome, playerId={welcome.PlayerId}, serverTick={welcome.ServerTick}, seed={welcome.SessionSeed}");
@@ -413,27 +449,37 @@ public static class LockstepClient
                 break;
 
             case TickMessage tick:
+            {
+                // Тики до прежнего TickUpTo сервер разрешил при прежней скорости, после него — при новой.
+                // Смена скорости встаёт в общую очередь с командами на тик этой границы: у всех игроков
+                // она применяется в одной и той же точке (после тика границы и команд, пришедших раньше неё).
+                int boundary = tickUpTo;
                 tickUpTo = tick.TickUpTo;
-                if (tickManager == null || state != State.InSession)
+                serverSpeed = tick.Speed;
+                if (simSpeedFromNextTick && tickManager != null && state == State.InSession)
                 {
-                    serverSpeed = tick.Speed; // применим, когда игра загрузится
+                    simSpeedFromNextTick = false;
+                    streamSpeed = tick.Speed;
+                    ApplySimSpeed(tickManager, tick.Speed);
                     break;
                 }
-                if (tick.Speed != serverSpeed || (int)tickManager.CurTimeSpeed != tick.Speed)
+                if (tick.Speed != streamSpeed)
                 {
-                    serverSpeed = tick.Speed;
-                    applyingServerSpeed = true;
-                    try
+                    streamSpeed = tick.Speed;
+                    bool queueLive = state == State.InSession || state == State.Loading || (state == State.WaitingSnapshot && snapshotRequestSeen);
+                    if (queueLive)
                     {
-                        // Мимо сеттера: он проверяет, может ли игрок управлять временем, и шлёт сообщения.
-                        curTimeSpeedRef(tickManager) = (TimeSpeed)tick.Speed;
-                    }
-                    finally
-                    {
-                        applyingServerSpeed = false;
+                        pendingCommands.Enqueue(new CommandOrderedMessage
+                        {
+                            Seq = -1,
+                            Tick = boundary,
+                            Kind = LocalSpeedKind,
+                            Payload = new[] { tick.Speed },
+                        });
                     }
                 }
                 break;
+            }
 
             case CommandOrderedMessage ordered:
                 MapAccess.NotePlayer(ordered.PlayerId);
@@ -443,6 +489,8 @@ public static class LockstepClient
                     if (ordered.Kind == RequestSnapshotKind && ordered.PlayerId == PlayerId)
                     {
                         snapshotRequestSeen = true;
+                        // Скорость в этой точке общего порядка — та, что у остальных при исполнении этой просьбы.
+                        if (streamSpeed != 255) simSpeed = streamSpeed;
                         expectedSnapshotId = SnapshotIdFor(ordered);
                         pendingCommands.Clear();
                         TryLoadExpectedSnapshot();
@@ -537,9 +585,27 @@ public static class LockstepClient
     // Команда с Tick = T исполняется, когда тик T завершён (TicksGame == T), до тика T+1.
     private static void ExecuteDueCommands(TickManager tickManager)
     {
+        simulationDepth++;
+        try
+        {
+            ExecuteDueCommandsCore(tickManager);
+        }
+        finally
+        {
+            simulationDepth--;
+        }
+    }
+
+    private static void ExecuteDueCommandsCore(TickManager tickManager)
+    {
         while (pendingCommands.Count > 0 && pendingCommands.Peek().Tick <= tickManager.TicksGame && state == State.InSession)
         {
             CommandOrderedMessage command = pendingCommands.Dequeue();
+            if (command.Kind == LocalSpeedKind)
+            {
+                ApplySimSpeed(tickManager, command.Payload.Length > 0 ? command.Payload[0] : (byte)0);
+                continue;
+            }
             if (command.Kind == RequestSnapshotKind)
             {
                 // Раздельный счёт колоний (T-056): полного мира нет ни у кого — снимок собирается из частей
@@ -603,6 +669,10 @@ public static class LockstepClient
     private static void OnNotice(NoticeMessage notice)
     {
         TestAutomation.Note($"lockstep: notice {(ushort)notice.Code}: {notice.Text}");
+        if (notice.Code == NoticeCode.Kicked)
+        {
+            RWMLWC.Client.Net.Reconnect.Kicked = true;
+        }
         if (notice.Code == NoticeCode.SnapshotTakeOver)
         {
             TakeOverWorldSending(notice.Text);
@@ -629,6 +699,11 @@ public static class LockstepClient
         DesyncHashTick = hashTick.Success && int.TryParse(hashTick.Groups[1].Value, out int ht) ? ht : -1;
         LastDesyncAt = UnityEngine.Time.realtimeSinceStartup;
         TestAutomation.Note("lockstep: desync reported, the server orders a common snapshot");
+        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("dropbase=1") && PlayerId == 2)
+        {
+            TestAutomation.Note("test: dropbase=1 — base snapshot forgotten");
+            ClearBase(); // проверка: разница без основы → переподключение за целым миром
+        }
         // Отчёт с разбором хеша до перезагрузки: по отчётам двух игроков видно, какая часть разошлась.
         RWMLWC.Client.SessionView.BugReport.OnDesync(Find.TickManager?.TicksGame ?? 0);
         RWMLWC.Client.World.CaravanSelfTest.OnDesyncNotice();
@@ -719,8 +794,21 @@ public static class LockstepClient
         {
             return;
         }
+        if (!PerMapSim.Split)
+        {
+            // v13: снимок сжимается и шлётся в фоне (разница с общей основой, если сервер её назвал); сами сразу грузимся.
+            byte[] raw = GameSnapshot.TakeRaw(out GameSnapshot.Stats rawStats);
+            int tick = tickManager.TicksGame;
+            SendSnapshotInBackground(expectedSnapshotId, raw, tick, WorldSnapshotOrder.BaseSnapshotId(request.Payload),
+                $"snapshot for player {request.PlayerId} at tick {tick}: save={rawStats.saveMs} ms, raw={raw.Length} bytes");
+            SetBase(expectedSnapshotId, raw);
+            state = State.Loading;
+            gameLoadedPending = false;
+            RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.ApplyRaw(raw));
+            return;
+        }
+        ClearBase();
         byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
-        if (PerMapSim.Split)
         {
             // Сборка: ждём сейвы владельцев в сети (Frame → ComposeTick), потом шлём и загружаем.
             compose = new Composition
@@ -738,13 +826,6 @@ public static class LockstepClient
             ComposeTick();
             return;
         }
-        int count = SendWorldChunks(expectedSnapshotId, packed, tickManager.TicksGame);
-        TestAutomation.Note($"lockstep: snapshot for player {request.PlayerId} at tick {tickManager.TicksGame}: {stats}, {count} chunks sent; reloading it here too");
-        // Отправитель загружает тот же снимок, что и остальные — под застывшим кадром (SyncCurtain).
-        // В режиме sleepremove каждый вырезает из снимка карты чужих колоний (T-056, 11.4б шаг 1).
-        state = State.Loading;
-        gameLoadedPending = false;
-        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(SplitColonies.StripForeignMaps(packed)));
     }
 
     /// <summary>
@@ -761,13 +842,13 @@ public static class LockstepClient
             TestAutomation.Note($"lockstep: take over snapshot {text}: not possible here (state={state}, expected={expectedSnapshotId})");
             return;
         }
-        byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
-        int count = SendWorldChunks(expectedSnapshotId, packed, tickManager.TicksGame);
-        TestAutomation.Note($"lockstep: took over snapshot {id} at tick {tickManager.TicksGame}: {stats}, {count} chunks sent; reloading it here too");
+        byte[] raw = GameSnapshot.TakeRaw(out GameSnapshot.Stats stats);
+        SendSnapshotInBackground(expectedSnapshotId, raw, tickManager.TicksGame, 0, $"took over snapshot {id} at tick {tickManager.TicksGame}: save={stats.saveMs} ms");
         Log.Message("[RWMLWC] игрок, отдававший мир, вышел — мир отдаём мы");
+        SetBase(expectedSnapshotId, raw);
         state = State.Loading;
         gameLoadedPending = false;
-        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.Apply(packed));
+        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(true, curtainText, () => GameSnapshot.ApplyRaw(raw));
     }
 
     /// <summary>
@@ -783,14 +864,147 @@ public static class LockstepClient
     /// <summary>Куски мира на сервер (формат — байт <see cref="SnapshotFormat"/> и сжатый снимок). Возвращает число кусков.</summary>
     private static int SendWorldChunks(int snapshotId, byte[] packed, int tick)
     {
+        byte[] data = new byte[packed.Length + 1];
+        data[0] = SnapshotFormat;
+        Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
+        return SendWorldData(snapshotId, data, tick);
+    }
+
+    // ---------- v13: основа и разница снимков ----------
+
+    private const byte DeltaSnapshotFormat = 2;
+
+    /// <summary>Последний общий снимок, загруженный этим клиентом (как у всех): основа для разницы.</summary>
+    private static int baseSnapshotId;
+    private static byte[]? baseRaw;
+    private static ulong baseHash;
+
+    private static void SetBase(int id, byte[] raw)
+    {
+        baseSnapshotId = id;
+        baseRaw = raw;
+        baseHash = SnapshotDelta.Hash(raw);
+    }
+
+    private static void ClearBase()
+    {
+        baseSnapshotId = 0;
+        baseRaw = null;
+        baseHash = 0;
+    }
+
+    /// <summary>Итог фоновой отправки — в журнал из главного потока (Pump).</summary>
+    private static volatile string? snapshotSentNote;
+
+    /// <summary>
+    /// Сжать (Brotli 5) и отправить снимок в фоне: разницу с основой, если её назвал сервер и она есть у нас, иначе весь мир.
+    /// Раньше сжатие (уровень 1) шло в кадре; разница в ~10 раз меньше полного снимка (мир сборки: ~0,5 МиБ против 5,6–6,3).
+    /// </summary>
+    private static void SendSnapshotInBackground(int id, byte[] raw, int tick, int wantBase, string label)
+    {
+        int haveBase = baseSnapshotId;
+        byte[]? oldBase = baseRaw;
+        ulong oldHash = baseHash;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                byte[] data;
+                string kind;
+                if (wantBase > 0 && wantBase == haveBase && oldBase != null)
+                {
+                    byte[] packedDelta = GameSnapshot.Pack(SnapshotDelta.Make(oldBase, raw), 5);
+                    data = new byte[1 + 4 + 8 + 8 + packedDelta.Length];
+                    data[0] = DeltaSnapshotFormat;
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(1), wantBase);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(5), oldHash);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(13), SnapshotDelta.Hash(raw));
+                    Buffer.BlockCopy(packedDelta, 0, data, 21, packedDelta.Length);
+                    kind = $"delta vs {wantBase}";
+                }
+                else
+                {
+                    byte[] packed = GameSnapshot.Pack(raw, 5);
+                    data = new byte[packed.Length + 1];
+                    data[0] = SnapshotFormat;
+                    Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
+                    kind = wantBase > 0 ? $"full (base {wantBase} wanted, have {haveBase})" : "full";
+                }
+                long packMs = sw.ElapsedMilliseconds;
+                int count = SendWorldData(id, data, tick);
+                snapshotSentNote = $"lockstep: {label}, {kind}, {data.Length} bytes, pack={packMs} ms (background), {count} chunks sent";
+            }
+            catch (Exception ex)
+            {
+                snapshotSentNote = "lockstep: snapshot send FAILED: " + ex;
+            }
+        });
+    }
+
+    /// <summary>Снимок-разница: [2][int32 основа][uint64 хеш основы][uint64 хеш результата][Brotli разницы].</summary>
+    private static void LoadDeltaSnapshot(byte[] data)
+    {
+        if (data.Length < 22)
+        {
+            Disconnect("снимок-разница повреждён");
+            return;
+        }
+        int wantBase = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(1));
+        ulong wantHash = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(5));
+        ulong resultHash = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(13));
+        if (PerMapSim.Split || baseRaw == null || baseSnapshotId != wantBase || baseHash != wantHash)
+        {
+            TestAutomation.Note($"lockstep: delta snapshot {expectedSnapshotId} needs base {wantBase}, have {baseSnapshotId} — reconnecting for the whole world");
+            Disconnect("нет общего снимка для разницы — переподключение за целым миром");
+            return;
+        }
+        byte[] packed = new byte[data.Length - 21];
+        Buffer.BlockCopy(data, 21, packed, 0, packed.Length);
+        var sw = Stopwatch.StartNew();
+        byte[] raw;
+        try
+        {
+            raw = SnapshotDelta.Apply(baseRaw, GameSnapshot.Unpack(packed));
+        }
+        catch (Exception ex)
+        {
+            TestAutomation.Note("lockstep: delta snapshot apply FAILED: " + ex.Message);
+            Disconnect("снимок-разница не применился");
+            return;
+        }
+        if (SnapshotDelta.Hash(raw) != resultHash)
+        {
+            TestAutomation.Note("lockstep: delta snapshot result hash mismatch");
+            Disconnect("снимок-разница дал не тот мир");
+            return;
+        }
+        TestAutomation.Note($"lockstep: snapshot {expectedSnapshotId} received as delta vs {wantBase}, {data.Length} bytes, rebuilt {raw.Length} bytes in {sw.ElapsedMilliseconds} ms; loading");
+        SetBase(expectedSnapshotId, raw);
+        state = State.Loading;
+        gameLoadedPending = false;
+        bool inGame = Current.Game != null && Current.ProgramState == ProgramState.Playing;
+        RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(inGame, curtainText, () =>
+        {
+            try
+            {
+                GameSnapshot.ApplyRaw(raw);
+            }
+            catch (Exception ex)
+            {
+                TestAutomation.Note("lockstep: snapshot load FAILED: " + ex);
+                Disconnect("снимок не загрузился");
+            }
+        });
+    }
+
+    private static int SendWorldData(int snapshotId, byte[] data, int tick)
+    {
         IConnection? conn = connection;
         if (conn == null)
         {
             return 0;
         }
-        byte[] data = new byte[packed.Length + 1];
-        data[0] = SnapshotFormat;
-        Buffer.BlockCopy(packed, 0, data, 1, packed.Length);
         int count = (data.Length + SnapshotChunkPayload - 1) / SnapshotChunkPayload;
         for (int i = 0; i < count; i++)
         {
@@ -1011,6 +1225,11 @@ public static class LockstepClient
             offset += part.Length;
         }
         incomingSnapshots.Clear();
+        if (data.Length >= 2 && data[0] == DeltaSnapshotFormat)
+        {
+            LoadDeltaSnapshot(data);
+            return;
+        }
         if (data.Length < 2 || data[0] != SnapshotFormat)
         {
             TestAutomation.Note("lockstep: snapshot has unknown format " + (data.Length > 0 ? data[0].ToString() : "empty"));
@@ -1020,6 +1239,28 @@ public static class LockstepClient
         byte[] packed = new byte[data.Length - 1];
         Buffer.BlockCopy(data, 1, packed, 0, packed.Length);
         TestAutomation.Note($"lockstep: snapshot {expectedSnapshotId} received, {data.Length} bytes; loading");
+        if (!PerMapSim.Split)
+        {
+            byte[] fullRaw = GameSnapshot.Unpack(packed);
+            SetBase(expectedSnapshotId, fullRaw);
+            state = State.Loading;
+            gameLoadedPending = false;
+            bool inGameFull = Current.Game != null && Current.ProgramState == ProgramState.Playing;
+            RWMLWC.Client.SessionView.SyncCurtain.BeforeReload(inGameFull, curtainText, () =>
+            {
+                try
+                {
+                    GameSnapshot.ApplyRaw(fullRaw);
+                }
+                catch (Exception ex)
+                {
+                    TestAutomation.Note("lockstep: snapshot load FAILED: " + ex);
+                    Disconnect("снимок не загрузился");
+                }
+            });
+            return;
+        }
+        ClearBase();
         state = State.Loading;
         gameLoadedPending = false;
         // Игрок, уже бывший в игре, видит застывший кадр; входящий из меню — обычный экран загрузки.
@@ -1049,6 +1290,7 @@ public static class LockstepClient
         holdClock.Restart();
         connection?.Send(new SnapshotAppliedMessage { SnapshotId = expectedSnapshotId, Tick = tickManager.TicksGame });
         TestAutomation.Note($"lockstep: snapshot loaded, tick {tickManager.TicksGame}, serverTick={tickUpTo}, perMapSim={PerMapSim.Enabled}");
+        RWMLWC.Client.SessionView.BugReport.SendDeferred(); // отчёт о расхождении — после перезагрузки, не вместо снимка
         // Скорость — та, что была в мире на момент снимка; на паузе остаёмся на паузе, пока кто-то её не снимет.
         // Но паузу, которую держало окно (принудительная пауза: «Разделить караван», торговля…), загрузка не
         // наследует: окна старой игры больше нет, а пауза осталась бы у всех, пока кто-то не снимет её руками
@@ -1065,15 +1307,64 @@ public static class LockstepClient
             TestAutomation.Note($"lockstep: window pause dropped after reload, speed {restore}");
         }
         RequestSpeed(restore);
+        // Скорость симуляции — та, что была в общем порядке в точке снимка (у всех одна); дальнейшие смены уже
+        // стоят в очереди за ней. Раньше бралась последняя пришедшая от сервера — у игроков она могла быть разной.
+        ApplySimSpeed(tickManager, simSpeed);
+    }
+
+    /// <summary>Поставить скорость симуляции (и видимую скорость игры) мимо сеттера: он шлёт просьбу серверу.</summary>
+    private static void ApplySimSpeed(TickManager tickManager, byte speed)
+    {
+        simSpeed = speed;
+        if (curTimeSpeedRef(tickManager) == (TimeSpeed)speed)
+        {
+            return;
+        }
         applyingServerSpeed = true;
         try
         {
-            curTimeSpeedRef(tickManager) = (TimeSpeed)serverSpeed;
+            curTimeSpeedRef(tickManager) = (TimeSpeed)speed;
         }
         finally
         {
             applyingServerSpeed = false;
         }
+    }
+
+    // ---- ровный темп (как в RimWorld Multiplayer): тики по скорости игры, с небольшим запасом от разрешённых ----
+    private static double paceBudget;
+    private static int pacingArm = -1;
+
+    /// <summary>Запас тиков до TickUpTo, мс игры: перекрывает неровную доставку сообщений сервера через интернет.</summary>
+    private const double PaceBufferMs = 60;
+
+    /// <summary>Отстали больше чем на столько мс игры (загрузка, рывок сети) — догоняем без темпа, как раньше.</summary>
+    private const double CatchUpMs = 400;
+
+    /// <summary>
+    /// Сколько тиков выполнить в этом кадре. Раньше клиент выполнял все разрешённые сразу: при неровной доставке
+    /// (замер: задержка 50 мс ± 40 мс) треть кадров была без тиков, а потом до 23 тиков за кадр — мир дёргался.
+    /// Теперь тики идут со скоростью игры, а темп чуть ускоряется или замедляется, чтобы запас держался около
+    /// PaceBufferMs. Пауза сервера, большое отставание и метка nopacing=1 — все разрешённые тики сразу.
+    /// </summary>
+    private static int TicksAllowedThisFrame(TickManager tickManager)
+    {
+        int backlog = tickUpTo - tickManager.TicksGame;
+        double rate = 60.0 * FramePacingStats.Multiplier(simSpeed);
+        if (pacingArm < 0) pacingArm = RWMLWC.Client.World.CaravanSelfTest.ArmKey("nopacing=1") ? 0 : 1;
+        if (pacingArm == 0 || rate <= 0 || backlog > rate * CatchUpMs / 1000.0)
+        {
+            paceBudget = 0;
+            return backlog;
+        }
+        double buffer = Math.Max(2.0, rate * PaceBufferMs / 1000.0);
+        double k = Math.Max(0.5, Math.Min(2.0, 1.0 + 0.5 * (backlog - buffer) / buffer));
+        paceBudget += UnityEngine.Time.unscaledDeltaTime * rate * k;
+        int run = Math.Min(backlog, (int)paceBudget);
+        paceBudget -= run;
+        // Не копить долг: кадр без разрешённых тиков не даёт права на рывок потом.
+        if (paceBudget > 1.0) paceBudget = 1.0;
+        return run;
     }
 
     private static void RunTicks(TickManager tickManager)
@@ -1082,20 +1373,29 @@ public static class LockstepClient
         ExecuteDueCommands(tickManager);
         if (state != State.InSession || tickManager.TicksGame >= tickUpTo)
         {
+            if (state == State.InSession) FramePacingStats.Frame(0, simSpeed, 0);
             return;
         }
         frameClock.Restart();
         int done = 0;
         int cap = TestAutomation.TicksPerFrameCap;
-        while (tickManager.TicksGame < tickUpTo && state == State.InSession && (cap == 0 || done < cap) && !SessionLongEvents.PendingFromSimulation)
+        int allowed = TicksAllowedThisFrame(tickManager);
+        while (tickManager.TicksGame < tickUpTo && done < allowed && state == State.InSession && (cap == 0 || done < cap) && !SessionLongEvents.PendingFromSimulation)
         {
             InRunTicks = true;
+            simulationDepth++;
             try
             {
+                // Поле могли поменять в обход сеттера (моды) — тик идёт на скорости общего порядка.
+                if (curTimeSpeedRef(tickManager) != (TimeSpeed)simSpeed)
+                {
+                    curTimeSpeedRef(tickManager) = (TimeSpeed)simSpeed;
+                }
                 tickManager.DoSingleTick();
             }
             finally
             {
+                simulationDepth--;
                 InRunTicks = false;
             }
             done++;
@@ -1121,6 +1421,7 @@ public static class LockstepClient
             }
         }
         ticksThisFrameRef(tickManager) = done;
+        FramePacingStats.Frame(done, simSpeed, tickUpTo - tickManager.TicksGame);
     }
 
     private static void SendHashes(int tick)
@@ -1156,6 +1457,9 @@ public static class LockstepClient
 
     /// <summary>Причина последнего отказа сервера (текст для игрока); пусто — отказа не было. Сбрасывается в <c>Connect</c>.</summary>
     public static string LastReject = "";
+
+    /// <summary>Почему закрылось соединение в последний раз (для журнала переподключения).</summary>
+    public static string LastCloseReason = "";
 
     /// <summary>Причина последнего отказа (NoWorld — окно подключения предлагает создать или загрузить мир).</summary>
     public static RejectReason LastRejectReason = RejectReason.Other;
@@ -1341,6 +1645,21 @@ internal static class Patch_TickManager_TickManagerUpdate
     private static bool Prefix(TickManager __instance)
     {
         return !LockstepClient.OnFrame(__instance);
+    }
+}
+
+// В тике и в командах сессии скорость — общая (simSpeed), даже если мод подменяет её по своему интерфейсу
+// (Vehicle Framework ставит паузу, пока у игрока открыт выбор точки посадки или удара).
+[HarmonyPatch(typeof(TickManager), nameof(TickManager.CurTimeSpeed), MethodType.Getter)]
+internal static class Patch_TickManager_CurTimeSpeed_Get
+{
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(ref TimeSpeed __result)
+    {
+        if (LockstepClient.InSimulation)
+        {
+            __result = LockstepClient.SimSpeed;
+        }
     }
 }
 
