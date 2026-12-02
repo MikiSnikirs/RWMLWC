@@ -384,6 +384,7 @@ public static class LockstepClient
                 }
             }
             TestAutomation.SessionFrame();
+            ReplayPlayer.Frame(tickManager);
             HeavyModeFrame(tickManager);
             SpeedProbe.Frame();
             if (heldSpeed >= 0 && !Holding)
@@ -400,6 +401,7 @@ public static class LockstepClient
 
     private static void Handle(TickManager? tickManager, Message message)
     {
+        ReplayRecorder.OnReceived(message); // запись отрезка для повтора (тики, команды, права, состав)
         switch (message)
         {
             case WelcomeMessage welcome:
@@ -760,6 +762,7 @@ public static class LockstepClient
         DesyncHashTick = hashTick.Success && int.TryParse(hashTick.Groups[1].Value, out int ht) ? ht : -1;
         LastDesyncAt = UnityEngine.Time.realtimeSinceStartup;
         TestAutomation.Note("lockstep: desync reported, the server orders a common snapshot");
+        ReplayRecorder.Save(notice.Text); // отрезок до расхождения — для повтора у себя (ReplayPlayer)
         if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("dropbase=1") && PlayerId == 2)
         {
             TestAutomation.Note("test: dropbase=1 — base snapshot forgotten");
@@ -1343,8 +1346,49 @@ public static class LockstepClient
     }
 
     // Первый кадр после загрузки снимка: все GameComponent.LoadedGame уже отработали.
+    /// <summary>Повтор (ReplayPlayer): загрузить основу; состояние сессии поставит FinishSnapshotLoad из файла.</summary>
+    internal static void BeginReplayLoad(IConnection conn, byte[] raw, int snapshotId, uint seed)
+    {
+        // Как в игре: снимок загружается, когда режим сессии уже включён (раздельный Rand карт, зерно сессии).
+        sessionSeed = seed;
+        SimSession.Begin(seed);
+        connection = conn;
+        state = State.Loading;
+        gameLoadedPending = false;
+        expectedSnapshotId = snapshotId;
+        SetBase(snapshotId, raw);
+        GameSnapshot.ApplyRaw(raw);
+    }
+
+    private static void FinishReplayLoad(TickManager tickManager, ReplayFile f)
+    {
+        gameLoadedPending = false;
+        PlayerId = f.PlayerId;
+        sessionSeed = f.SessionSeed;
+        SimSession.Begin(sessionSeed);
+        VirtualUi.Reset();
+        pendingCommands.Clear();
+        foreach (byte[] b in f.InitialQueue)
+            if (ProtocolCodec.DecodeBody(b) is CommandOrderedMessage c) pendingCommands.Enqueue(c);
+        tickUpTo = f.TickUpTo;
+        streamSpeed = f.StreamSpeed;
+        serverSpeed = f.StreamSpeed;
+        simSpeedFromNextTick = false;
+        snapshotRequestSeen = true;
+        state = State.InSession;
+        CmdHashReset();
+        ApplySimSpeed(tickManager, f.SimSpeed);
+        TestAutomation.Note($"replay: base loaded, tick {tickManager.TicksGame}, tickUpTo {tickUpTo}, queue {pendingCommands.Count}, speed {f.SimSpeed}/{f.StreamSpeed}");
+        ReplayPlayer.Release();
+    }
+
     private static void FinishSnapshotLoad(TickManager tickManager)
     {
+        if (ReplayPlayer.File0 is { } replayFile)
+        {
+            FinishReplayLoad(tickManager, replayFile);
+            return;
+        }
         gameLoadedPending = false;
         RWMLWC.Client.SessionView.SyncCurtain.AfterReload();
         SimSession.Begin(sessionSeed);
@@ -1375,6 +1419,15 @@ public static class LockstepClient
         // Скорость симуляции — та, что была в общем порядке в точке снимка (у всех одна); дальнейшие смены уже
         // стоят в очереди за ней. Раньше бралась последняя пришедшая от сервера — у игроков она могла быть разной.
         ApplySimSpeed(tickManager, simSpeed);
+        // Новый отрезок записи для повтора: основа — этот снимок, состояние клиента — как сейчас.
+        if (baseRaw != null && !PerMapSim.Split)
+            ReplayRecorder.Begin(new ReplayFile
+            {
+                PlayerId = PlayerId, SessionSeed = sessionSeed, BaseTick = tickManager.TicksGame, BaseSnapshotId = baseSnapshotId,
+                TickUpTo = tickUpTo, StreamSpeed = streamSpeed, SimSpeed = simSpeed,
+            }, baseRaw, pendingCommands);
+        else
+            ReplayRecorder.Stop();
     }
 
     /// <summary>Поставить скорость симуляции (и видимую скорость игры) мимо сеттера: он шлёт просьбу серверу.</summary>
@@ -1522,6 +1575,7 @@ public static class LockstepClient
             message.Parts.Add(new HashPart("thingHp", hash.thingHp));
             message.Parts.Add(new HashPart("pawnCount", (ulong)hash.pawnCount));
             conn.Send(message);
+            ReplayRecorder.OnOwnHash(message);
             MapStateHasher.RecordThings(maps[i], tick); // таблица вещей этого Compute — для отчёта о расхождении
             MapStateHasher.RecordPawns(maps[i], tick); // для отчёта о расхождении — у всех на этом же тике
         }
@@ -1531,6 +1585,7 @@ public static class LockstepClient
         world.Parts.Add(new HashPart("cmds", cmdHash));
         world.Parts.Add(new HashPart("cmdCount", (ulong)cmdCount));
         conn.Send(world);
+        ReplayRecorder.OnOwnHash(world);
     }
 
     /// <summary>Причина последнего отказа сервера (текст для игрока); пусто — отказа не было. Сбрасывается в <c>Connect</c>.</summary>
@@ -1777,6 +1832,7 @@ internal static class Patch_Root_Entry_Update
     private static void Postfix()
     {
         TestAutomation.EntryFrame();
+        ReplayPlayer.EntryFrame();
         LockstepClient.PumpWithoutGame();
         // «Создать игру», но загрузка сорвалась или игрок отказался в окне несовпадения модов: снова главное меню без
         // окон и без загрузки — флаг сбрасывается, иначе следующая обычная загрузка сама открыла бы сессию.
