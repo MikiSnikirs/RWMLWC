@@ -101,9 +101,14 @@ internal static class Patch_RegionAndRoomUpdater_TempCarryover
     private static readonly AccessTools.FieldRef<RegionGrid, List<Room>> AllRoomsList =
         AccessTools.FieldRefAccess<RegionGrid, List<Room>>("allRooms");
 
+    private static readonly List<int> tmpCells = new List<int>();
+
     private static void Prefix(RegionAndRoomUpdater __instance)
     {
-        if (!LockstepClient.InSession || !__instance.AnythingToRebuild)
+        // Вложенный вызов (идёт перестройка) или выключенная перестройка — игра ничего не сделает, и мы тоже:
+        // раньше вложенный вызов перезаписывал запомненные температуры посреди перестройки, а его Postfix их забирал —
+        // комнаты, созданные позже в той же перестройке, оставались без переноса (и каждый вызов обходил всю карту).
+        if (!LockstepClient.InSession || !RegionRebuildGate.WillRebuild(__instance))
         {
             return;
         }
@@ -118,13 +123,16 @@ internal static class Patch_RegionAndRoomUpdater_TempCarryover
         {
             carry.Temps[i] = float.NaN;
         }
+        Region[] grid = RegionRebuildGate.GridArray(map.regionGrid);
+        int sizeX = map.Size.x;
         foreach (Room r in rooms)
         {
             carry.OldRooms.Add(r);
             float t = r.Temperature;
-            foreach (IntVec3 c in r.Cells)
+            RegionRebuildGate.CellIndices(r, grid, sizeX, tmpCells);
+            for (int i = 0; i < tmpCells.Count; i++)
             {
-                carry.Temps[map.cellIndices.CellToIndex(c)] = t;
+                carry.Temps[tmpCells[i]] = t;
             }
         }
         RoomRecreationDeterminism.Pending.Remove(map);
@@ -143,6 +151,8 @@ internal static class Patch_RegionAndRoomUpdater_TempCarryover
             return;
         }
         RoomRecreationDeterminism.Pending.Remove(map);
+        Region[] grid = RegionRebuildGate.GridArray(map.regionGrid);
+        int sizeX = map.Size.x;
         // Только новые комнаты: пересчёт среднего у уцелевших при каждой перестройке давал бы
         // дрейф float, зависящий от числа перестроек (а оно у клиентов разное: кадр против тика).
         // Клетки без старой температуры (бывшие стены) не учитываются.
@@ -154,9 +164,10 @@ internal static class Patch_RegionAndRoomUpdater_TempCarryover
             }
             double sum = 0d;
             int n = 0;
-            foreach (IntVec3 c in r.Cells)
+            RegionRebuildGate.CellIndices(r, grid, sizeX, tmpCells);
+            for (int i = 0; i < tmpCells.Count; i++)
             {
-                float t = carry.Temps[map.cellIndices.CellToIndex(c)];
+                float t = carry.Temps[tmpCells[i]];
                 if (!float.IsNaN(t))
                 {
                     sum += t;

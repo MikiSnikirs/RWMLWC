@@ -28,7 +28,8 @@ public static class ProtocolInfo
     /// 15 — ползунки кнопок модов (SliderSync.SetSliderTarget в списке MethodCommands), реформа идеологии и др. окна (UiGapSync);
     /// 16 — ход симуляции изменён без смены формата: постоянный порядок клеток зон, форк Pick Up And Haul, цель турелей модов (0.0.3);
     /// 17 — клетка летящей пешки (PawnFlyer) считается в тике, а не при отрисовке (0.0.4);
-    public const int ProtocolVersion = 17;
+    /// 18 — перенос температуры комнат и порядок комнат не срабатывают на вложенных вызовах перестройки регионов (0.0.5);
+    public const int ProtocolVersion = 18;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

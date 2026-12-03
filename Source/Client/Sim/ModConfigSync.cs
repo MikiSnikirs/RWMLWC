@@ -158,12 +158,23 @@ public static class ModConfigSync
         }
     }
 
+    /// <summary>
+    /// Моды, чьи настройки не влияют на игру и меняются у каждого игрока сами (не сравниваются и не передаются).
+    /// Use This Instead (подсказки о заменах модов) переписывает свой файл при запуске — у двух копий с одинаковыми
+    /// настройками файлы расходились, и сервер отказывал во входе «настройки модов отличаются» (прогон m-events11,
+    /// сборка 3848446320: отличался только Mod_3396308787_UseThisInsteadMod.xml).
+    /// </summary>
+    private static readonly HashSet<string> LocalOnlyModClasses = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "UseThisInsteadMod",
+    };
+
     /// <summary>Имена файлов настроек запущенных модов (как их строит LoadedModManager.GetSettingsFilename).</summary>
     private static IEnumerable<string> SettingsFileNames()
     {
         foreach (Mod mod in LoadedModManager.ModHandles)
         {
-            if (mod is RwmlwcMod || mod.Content == null)
+            if (mod is RwmlwcMod || mod.Content == null || LocalOnlyModClasses.Contains(mod.GetType().Name))
             {
                 continue;
             }
