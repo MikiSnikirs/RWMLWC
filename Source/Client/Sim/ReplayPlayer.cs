@@ -131,7 +131,11 @@ internal static class ReplayPlayer
             else
             {
                 if (firstMismatch == null) firstMismatch = Describe(m, rec);
-                if (!firstByMap.ContainsKey(m.MapId)) firstByMap[m.MapId] = Describe(m, rec);
+                if (!firstByMap.ContainsKey(m.MapId))
+                {
+                    firstByMap[m.MapId] = Describe(m, rec);
+                    DumpAt(m.MapId, m.Tick);
+                }
             }
         }
         if (other.TryGetValue((m.MapId, m.Tick), out MapHashMessage? oth))
@@ -143,6 +147,25 @@ internal static class ReplayPlayer
                 if (firstMismatchOther == null) firstMismatchOther = Describe(m, oth);
                 if (!firstByMapOther.ContainsKey(m.MapId)) firstByMapOther[m.MapId] = Describe(m, oth);
             }
+        }
+    }
+
+    // Таблицы вещей и пешек повтора на тике первого расхождения со своей записью — сравнить с things-at/pawns-at
+    // из отчёта об ошибке (свой и другого игрока): видно, чья игра отклонилась и на какой вещи.
+    private static void DumpAt(int mapId, int tick)
+    {
+        if (mapId == ProtocolIds.WorldMapId) return;
+        try
+        {
+            string dir = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC");
+            string? things = MapStateHasher.ThingsAt(mapId, tick);
+            if (things != null) File.WriteAllText(Path.Combine(dir, $"replay-things-at-{tick}-map{mapId}.txt"), things);
+            string? pawns = MapStateHasher.PawnsAt(mapId, tick);
+            if (pawns != null) File.WriteAllText(Path.Combine(dir, $"replay-pawns-at-{tick}-map{mapId}.txt"), pawns);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] повтор: таблицы на тике " + tick + ": " + ex.Message);
         }
     }
 
