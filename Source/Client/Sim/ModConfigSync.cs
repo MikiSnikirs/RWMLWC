@@ -50,7 +50,7 @@ public static class ModConfigSync
                 string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
                 if (!File.Exists(path)) { files.Add((name, null)); continue; }
                 if (new FileInfo(path).Length > MaxFileBytes) continue; // огромный файл не сравниваем
-                files.Add((name, File.ReadAllBytes(path)));
+                files.Add((name, Normalize(name, File.ReadAllBytes(path))));
             }
             byte[] packed = RWMLWC.Shared.ModConfigPack.Pack(files);
             return packed.Length > RWMLWC.Shared.Protocol.ProtocolLimits.MaxBlobBytes / 2 ? Array.Empty<byte>() : packed;
@@ -67,6 +67,80 @@ public static class ModConfigSync
     /// всегда): ShowMeYourHands — t113c/t113j, свежая копия настроек c2 отличалась от c1 только этим файлом.
     /// Его настройки — только отрисовка рук, на симуляцию не влияют.
     /// </summary>
+    /// <summary>
+    /// Моды, у которых на игру влияет лишь часть настроек: сверяются и передаются только эти поля, остальное — личное.
+    /// YART: избранное, свои вкладки, цвета эпох, вид дерева меняются у каждого игрока (жалоба 03.12 «YART каждый раз
+    /// просит настроить мод при подключении»); на игру влияют письмо вместо окна по завершении исследования и две
+    /// совместимости с другими модами.
+    /// </summary>
+    private static readonly (string suffix, string[] fields)[] PartialSettings =
+    {
+        ("_YARTMod.xml", new[] { "completionLetterInsteadOfDialog", "semiRandomCompatEnabled", "storedResearchCompatEnabled" }),
+    };
+
+    private const string PartialRoot = "RwmlwcPartialSettings";
+
+    private static string[]? PartialFor(string fileName)
+    {
+        foreach ((string suffix, string[] fields) in PartialSettings)
+            if (fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return fields;
+        return null;
+    }
+
+    /// <summary>Для модов с частью настроек — только эти поля (отсутствующее — значение по умолчанию, пусто).</summary>
+    internal static byte[] Normalize(string fileName, byte[] content)
+    {
+        string[]? fields = PartialFor(fileName);
+        if (fields == null) return content;
+        try
+        {
+            System.Xml.Linq.XDocument doc = System.Xml.Linq.XDocument.Load(new MemoryStream(content));
+            var root = new System.Xml.Linq.XElement(PartialRoot);
+            foreach (string f in fields)
+                root.Add(new System.Xml.Linq.XElement(f, doc.Descendants(f).FirstOrDefault()?.Value ?? ""));
+            return System.Text.Encoding.UTF8.GetBytes(root.ToString(System.Xml.Linq.SaveOptions.DisableFormatting));
+        }
+        catch (Exception)
+        {
+            return content;
+        }
+    }
+
+    /// <summary>Записать в свой файл только поля хоста (остальные настройки игрока остаются).</summary>
+    private static void WritePartial(string fileName, string path, byte[] hostPartial)
+    {
+        System.Xml.Linq.XElement host = System.Xml.Linq.XElement.Load(new MemoryStream(hostPartial));
+        System.Xml.Linq.XDocument doc;
+        System.Xml.Linq.XElement settings;
+        if (File.Exists(path))
+        {
+            doc = System.Xml.Linq.XDocument.Load(path);
+            settings = doc.Root?.Element("ModSettings") ?? throw new InvalidDataException("нет ModSettings в " + fileName);
+        }
+        else
+        {
+            string cls = SettingsClassFor(fileName) ?? throw new InvalidDataException("не найден класс настроек для " + fileName);
+            settings = new System.Xml.Linq.XElement("ModSettings", new System.Xml.Linq.XAttribute("Class", cls));
+            doc = new System.Xml.Linq.XDocument(new System.Xml.Linq.XDeclaration("1.0", "utf-8", null), new System.Xml.Linq.XElement("SettingsBlock", settings));
+        }
+        foreach (System.Xml.Linq.XElement f in host.Elements())
+        {
+            settings.Element(f.Name)?.Remove();
+            if (f.Value.Length > 0) settings.Add(new System.Xml.Linq.XElement(f.Name, f.Value));
+        }
+        doc.Save(path);
+    }
+
+    private static string? SettingsClassFor(string fileName)
+    {
+        foreach (Mod mod in LoadedModManager.ModHandles)
+        {
+            if (mod.Content != null && GenText.SanitizeFilename($"Mod_{mod.Content.FolderName}_{mod.GetType().Name}.xml") == fileName)
+                return HarmonyLib.AccessTools.Field(typeof(Mod), "modSettings")?.GetValue(mod)?.GetType().FullName;
+        }
+        return null;
+    }
+
     private static bool AlwaysIgnored(string fileName) =>
         fileName.EndsWith("_ShowMeYourHandsMod.xml", StringComparison.OrdinalIgnoreCase);
 
@@ -91,6 +165,11 @@ public static class ModConfigSync
             if (content == null)
             {
                 if (File.Exists(path)) File.Delete(path);
+            }
+            else if (PartialFor(name) != null && IsPartial(content))
+            {
+                try { WritePartial(name, path, content); }
+                catch (Exception ex) { Log.Warning("[RWMLWC] настройки " + name + " не записаны: " + ex.Message); continue; }
             }
             else
             {
@@ -241,6 +320,9 @@ public static class ModConfigSync
                 () => new RWMLWC.Client.SessionView.Dialog_ModMessage("Нужен перезапуск", text, "Перезапустить сейчас", GenCommandLine.Restart));
         }
     }
+
+    private static bool IsPartial(byte[] content) =>
+        System.Text.Encoding.UTF8.GetString(content).StartsWith("<" + PartialRoot, StringComparison.Ordinal);
 
     internal static string ModLabel(string fileName)
     {

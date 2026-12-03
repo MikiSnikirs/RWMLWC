@@ -176,6 +176,29 @@ public static class HostedSession
             + (DirectCode.Length > 0 ? ". Прямое подключение — код в окне «Игроки и чат»" : ""), MessageTypeDefOf.PositiveEvent, false);
     }
 
+    private static bool _restartPending;
+
+    /// <summary>
+    /// Хост загрузил другой сейв во время сессии: старая сессия закрывается (друзья теряют связь и через несколько
+    /// секунд переподключаются сами), новая открывается с загруженным миром со следующего кадра в игре.
+    /// </summary>
+    public static void RestartWithLoadedGame()
+    {
+        Write("хост загрузил другой сейв — сессия откроется заново с этим миром");
+        Stop();
+        _restartPending = true;
+    }
+
+    /// <summary>Раз в кадр в загруженной игре: открыть сессию заново после загрузки сейва хостом.</summary>
+    internal static void Frame()
+    {
+        if (!_restartPending || Current.ProgramState != ProgramState.Playing || LongEventHandler.AnyEventNowOrWaiting
+            || RWMLWC.Client.Sim.LockstepClient.CurrentState != RWMLWC.Client.Sim.LockstepClient.State.Off) return;
+        _restartPending = false;
+        RWMLWC.Client.Sim.TestAutomation.Note("host: session reopened with the loaded save");
+        HostAndJoin();
+    }
+
     /// <summary>Выйти из сессии и закрыть её (хост).</summary>
     public static void StopAndLeave()
     {

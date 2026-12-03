@@ -281,7 +281,18 @@ public static class LockstepClient
         else if (state != State.Off)
         {
             TestAutomation.Note("lockstep: another game was loaded during the session, state=" + state);
-            Disconnect("загружена другая игра");
+            if (RWMLWC.Client.Net.HostedSession.Running)
+            {
+                // Хост загрузил другой сейв: сессия открывается заново с этим миром, друзья переподключаются сами
+                // и получают его (просьба 03.12 «когда первый игрок загружает сейв, второй загружался вместе с ним»).
+                RWMLWC.Client.Net.Reconnect.UserLeaving();
+                Disconnect("хост загрузил другой сейв");
+                RWMLWC.Client.Net.HostedSession.RestartWithLoadedGame();
+            }
+            else
+            {
+                Disconnect("загружена другая игра");
+            }
         }
     }
 

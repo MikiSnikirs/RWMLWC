@@ -182,6 +182,26 @@ internal static class Patch_WealthWatcher_ForceRecount_SimOnly
 }
 
 /// <summary>
+/// «Выполнять, пока не будет X» (Bill_Production.ShouldDoNow) сам ставит и снимает паузу заказа (поле paused, с запасом:
+/// пауза при X, снятие — только ниже порога). Его зовёт и отрисовка: цвет строки заказа (Bill.BaseColor), меню заказов
+/// Dubs Mint Menus и др. — пауза менялась у того, кто смотрит на заказы. Расхождение 03.12 08:15 UTC (игра пользователя
+/// с Miki): у пользователя выделено место крафта, колонист у него бросил готовку и понёс еду, у Miki и в повторе по
+/// командам — готовил дальше. Вне симуляции результат считается, а поле paused возвращается.
+/// </summary>
+[HarmonyPatch(typeof(Bill_Production), nameof(Bill_Production.ShouldDoNow))]
+internal static class Patch_BillProduction_ShouldDoNow_SimOnly
+{
+    private static void Prefix(Bill_Production __instance, out bool? __state) =>
+        __state = SimUi.Interface ? __instance.paused : null;
+
+    private static System.Exception? Finalizer(Bill_Production __instance, bool? __state, System.Exception? __exception)
+    {
+        if (__state.HasValue) __instance.paused = __state.Value;
+        return __exception;
+    }
+}
+
+/// <summary>
 /// Уровень опасности карты (DangerWatcher.DangerRating) пересчитывается, если с прошлого раза прошло
 /// больше 101 тика, кто бы ни спросил. Каждый кадр его спрашивает музыка, плюс подсказки; симуляция
 /// читает тот же кэш (автоматическое снятие призыва и др.). Вне симуляции — только последнее значение.
