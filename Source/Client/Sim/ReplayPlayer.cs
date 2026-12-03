@@ -162,6 +162,8 @@ internal static class ReplayPlayer
             if (things != null) File.WriteAllText(Path.Combine(dir, $"replay-things-at-{tick}-map{mapId}.txt"), things);
             string? pawns = MapStateHasher.PawnsAt(mapId, tick);
             if (pawns != null) File.WriteAllText(Path.Combine(dir, $"replay-pawns-at-{tick}-map{mapId}.txt"), pawns);
+            // Вызовы Rand перед расхождением — сравнить с randring.txt отчёта (tools/compare_randring.py).
+            if (RandRing.Count > 0) File.WriteAllText(Path.Combine(dir, $"replay-randring-{tick}.txt"), RandRing.DumpText(tick - 400));
         }
         catch (Exception ex)
         {
