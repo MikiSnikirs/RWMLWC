@@ -246,6 +246,7 @@ public static class ModConfigSync
     private static readonly HashSet<string> LocalOnlyModClasses = new HashSet<string>(StringComparer.Ordinal)
     {
         "UseThisInsteadMod",
+        "Modbase", // Dubs Performance Analyzer (Analyzer.Modbase): только вид окна замеров
     };
 
     /// <summary>Имена файлов настроек запущенных модов (как их строит LoadedModManager.GetSettingsFilename).</summary>
