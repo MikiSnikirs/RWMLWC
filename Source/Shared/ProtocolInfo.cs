@@ -26,7 +26,8 @@ public static class ProtocolInfo
     /// 14 — части хеша мира (команды &lt;c&gt;cmds&lt;/c&gt;) и карты (свойства вещей); сервер пишет в &lt;c&gt;Notice Desync&lt;/c&gt;, какие части разошлись;
     /// отчёты об ошибке сервер пересылает остальным игрокам (&lt;c&gt;SnapshotChunk&lt;/c&gt; с &lt;c&gt;BugReportMapId&lt;/c&gt;, в &lt;c&gt;Tick&lt;/c&gt; — номер игрока).
     /// 15 — ползунки кнопок модов (SliderSync.SetSliderTarget в списке MethodCommands), реформа идеологии и др. окна (UiGapSync);
-    public const int ProtocolVersion = 15;
+    /// 16 — ход симуляции изменён без смены формата: постоянный порядок клеток зон, форк Pick Up And Haul, цель турелей модов (0.0.3);
+    public const int ProtocolVersion = 16;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";
