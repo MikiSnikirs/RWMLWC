@@ -104,6 +104,13 @@ public static class ProtocolIds
     public const int PlayerPresenceKind = 102;
 
     /// <summary>
+    /// Вид команды «раздать мой мир» (v19): игрок изменил игру вне симуляции так, что повторить это командой нельзя
+    /// (редактор пешек Pawn Editor правит пешку напрямую). Клиент шлёт её с пустым <c>Payload</c>; сервер не рассылает
+    /// её, а заказывает общий снимок (<see cref="RequestWorldSnapshotKind"/>) с отдающим — этим игроком.
+    /// </summary>
+    public const int ShareWorldKind = 103;
+
+    /// <summary>
     /// <c>MapId</c> кусков <c>SnapshotChunk</c> с отчётом об ошибке (v8): клиент шлёт zip-архив отчёта кусками,
     /// сервер их не пересылает, а собирает и сохраняет в <c>bugreports/</c> рядом с копиями мира.
     /// </summary>

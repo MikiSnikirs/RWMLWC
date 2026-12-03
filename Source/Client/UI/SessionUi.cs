@@ -198,7 +198,27 @@ public class Dialog_Session : RWMLWC.Client.SessionView.ModWindow
         if (RWMLWC.Client.Net.HostedSession.Running)
         {
             if (RWMLWC.Client.Net.SteamNet.Available)
+            {
                 y = CopyRow(inRect, y, "SteamID: " + RWMLWC.Client.Net.SteamNet.MySteamId, RWMLWC.Client.Net.SteamNet.MySteamId.ToString());
+                if (Widgets.ButtonText(new Rect(inRect.x + 8f, y, 220f, 24f), "Пригласить друга Steam"))
+                {
+                    var friends = RWMLWC.Client.Net.SteamInvite.OnlineFriends();
+                    var options = new List<FloatMenuOption>();
+                    foreach (var f in friends)
+                    {
+                        var id = f.id;
+                        string name = f.name;
+                        options.Add(new FloatMenuOption(name + (f.inRimWorld ? " (в RimWorld)" : ""), () =>
+                        {
+                            bool ok = RWMLWC.Client.Net.SteamInvite.Invite(id);
+                            Messages.Message(ok ? "RWMLWC: приглашение отправлено — " + name : "RWMLWC: Steam не отправил приглашение", ok ? MessageTypeDefOf.PositiveEvent : MessageTypeDefOf.RejectInput, false);
+                        }));
+                    }
+                    if (options.Count == 0) options.Add(new FloatMenuOption("Нет друзей в сети", null));
+                    Find.WindowStack.Add(new FloatMenu(options));
+                }
+                y += 26f;
+            }
             if (RWMLWC.Client.Net.HostedSession.DirectCode.Length > 0)
                 y = CopyRow(inRect, y, "Код: " + RWMLWC.Client.Net.HostedSession.DirectCode, RWMLWC.Client.Net.HostedSession.DirectCode);
         }

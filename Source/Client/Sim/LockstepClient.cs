@@ -374,6 +374,10 @@ public static class LockstepClient
                 forcePauseActive = true;
                 speedBeforeForcePause = sentSpeed;
                 RequestSpeed(0);
+                // Что поставило паузу у всех (жалоба 03.12: «открываю меню посадок — игра на паузе»).
+                string why = ForcePauseReason();
+                TestAutomation.Note("pause for everyone: " + why);
+                Log.Message("[RWMLWC] пауза у всех: " + why);
             }
             else if (!forcePaused && forcePauseActive)
             {
@@ -658,6 +662,24 @@ public static class LockstepClient
             ClientSeq = nextClientSeq++,
             MapId = ProtocolIds.WorldMapId,
             Kind = RequestSnapshotKind,
+            Required = PermissionLevel.Observer,
+        });
+    }
+
+    /// <summary>
+    /// v19: попросить всех взять мой мир (общий снимок от меня). Для правок вне симуляции, которые нельзя передать
+    /// командой (редактор пешек). Вне сессии — ничего.
+    /// </summary>
+    public static void ShareMyWorld(string why)
+    {
+        if (state != State.InSession || connection == null) return;
+        TestAutomation.Note("share world: " + why);
+        Log.Message("[RWMLWC] мир раздаётся остальным игрокам: " + why);
+        connection.Send(new CommandMessage
+        {
+            ClientSeq = nextClientSeq++,
+            MapId = ProtocolIds.WorldMapId,
+            Kind = ProtocolIds.ShareWorldKind,
             Required = PermissionLevel.Observer,
         });
     }
@@ -1632,6 +1654,21 @@ public static class LockstepClient
         foreach (Window w in stack.Windows)
             if (w.forcePause && !IsLocalPauseWindow(w)) return true;
         return false;
+    }
+
+    /// <summary>Что сейчас держит паузу у всех (для журнала): окно, выбор тайла, посадка гравикорабля, загрузка.</summary>
+    internal static string ForcePauseReason()
+    {
+        var parts = new List<string>();
+        if (LongEventHandler.ForcePause) parts.Add("долгая операция (загрузка)");
+        if (Find.TilePicker.Active) parts.Add("выбор тайла на карте мира (TilePicker)");
+        if (WorldComponent_GravshipController.CutsceneInProgress) parts.Add("заставка гравикорабля");
+        if (Find.GravshipController?.LandingAreaConfirmationInProgress ?? false) parts.Add("выбор места посадки гравикорабля");
+        WindowStack? stack = Find.WindowStack;
+        if (stack != null)
+            foreach (Window w in stack.Windows)
+                if (w.forcePause && !IsLocalPauseWindow(w)) parts.Add("окно " + w.GetType().FullName);
+        return parts.Count > 0 ? string.Join(", ", parts) : "неизвестно";
     }
 
     /// <summary>Игрок выбрал «войти без обновления настроек»: следующие подключения не сверяют настройки модов.</summary>
