@@ -1601,10 +1601,11 @@ public static class LockstepClient
             message.Parts.Add(new HashPart("thingStack", hash.thingStack));
             message.Parts.Add(new HashPart("thingHp", hash.thingHp));
             message.Parts.Add(new HashPart("pawnCount", (ulong)hash.pawnCount));
-            conn.Send(message);
-            ReplayRecorder.OnOwnHash(message);
+            // Таблицы — до отправки: повтор сравнивает хеш при отправке и сразу пишет таблицы расхождения.
             MapStateHasher.RecordThings(maps[i], tick); // таблица вещей этого Compute — для отчёта о расхождении
             MapStateHasher.RecordPawns(maps[i], tick); // для отчёта о расхождении — у всех на этом же тике
+            conn.Send(message);
+            ReplayRecorder.OnOwnHash(message);
         }
         // Уровень мира (T-073): карта, которая есть только у одного игрока, ни с чем выше не сравнится.
         var world = new MapHashMessage { MapId = ProtocolIds.WorldMapId, Tick = tick, Total = WorldStateHasher.Compute() };

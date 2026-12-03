@@ -543,6 +543,11 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 600, "modwin: plant browser", ModWinPlantBrowser));
             sessionSteps.Enqueue((startTick + 700, "modwin: eject", ModWinEject));
             sessionSteps.Enqueue((startTick + 800, "modwin: user bugs 03.12", ModWinUserBugs));
+            // F9 у Miki (жалоба 03.12: «нажал F9 — десинк»): вкладка «История», все три страницы.
+            sessionSteps.Enqueue((startTick + 900, "history: open graph", () => HistoryTab(0)));
+            sessionSteps.Enqueue((startTick + 1000, "history: messages", () => HistoryTab(1)));
+            sessionSteps.Enqueue((startTick + 1100, "history: statistics", () => HistoryTab(2)));
+            sessionSteps.Enqueue((startTick + 1200, "history: close", () => HistoryTab(-1)));
         }
         if (cfg.issuer && cfg.scenario == "modweapons")
         {
@@ -3702,6 +3707,27 @@ public static class TestAutomation
 
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
     private static int userBugsPawnId = -1;
+
+    private static void HistoryTab(int page)
+    {
+        try
+        {
+            if (page < 0)
+            {
+                Find.MainTabsRoot.EscapeCurrentTab(false);
+                Note($"history: closed, session pause={LockstepClient.ForcePausedInSession()}");
+                return;
+            }
+            if (Find.MainTabsRoot.OpenTab != DefDatabase<MainButtonDef>.GetNamed("History"))
+            {
+                Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("History"), false);
+            }
+            System.Reflection.FieldInfo? cur = HarmonyLib.AccessTools.Field(typeof(MainTabWindow_History), "curTab");
+            if (cur != null) cur.SetValue(null, System.Enum.ToObject(cur.FieldType, page));
+            Note($"history: page {page} ({cur?.GetValue(null)}), open {Find.MainTabsRoot.OpenTab?.defName}, session pause={LockstepClient.ForcePausedInSession()}");
+        }
+        catch (Exception ex) { Note("history: FAILED " + ex.GetType().Name + ": " + ex.Message); }
+    }
 
     // Жалобы 03.12: порог пси-фокуса через поле Multiplayer (как панель VPE), «лечиться самому» кнопкой RimHUD,
     // карточка «i» без общей паузы.
