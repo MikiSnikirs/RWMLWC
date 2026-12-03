@@ -42,9 +42,9 @@ public class SessionTests
         return (new Session(new SessionOptions { StartTick = StartTick, SessionSeed = 0xABCDEF }, log.Add), log);
     }
 
-    private static TestClient Join(Session s, string name, ulong modList = 7, int protocol = ProtocolInfo.ProtocolVersion)
+    private static TestClient Join(Session s, string name, ulong modList = 7, int protocol = ProtocolInfo.ProtocolVersion, string? from = null)
     {
-        var (client, server) = InMemoryConnection.CreatePair(name, "server");
+        var (client, server) = InMemoryConnection.CreatePair(from ?? name, "server");
         s.Accept(server);
         client.Send(new HelloMessage { PlayerName = name, GameVersion = "1.7.5005", ModListHash = modList, ProtocolVersion = protocol });
         s.Pump();
@@ -204,13 +204,39 @@ public class SessionTests
         {
             "protocol" => Join(s, "B", protocol: ProtocolInfo.ProtocolVersion + 1),
             "modlist" => Join(s, "B", modList: 8),
-            _ => Join(s, "A"),
+            _ => Join(s, "A", from: "elsewhere"), // то же имя с другого адреса
         };
         var reject = Assert.IsType<RejectMessage>(Assert.Single(bad.Received));
         Assert.Equal(expected, reject.Reason);
         Assert.False(bad.Conn.IsOpen);
         Assert.Single(s.Players);
     }
+
+    [Fact]
+    public void SamePlayerFromSameAddressTakesOverStaleConnection()
+    {
+        var (s, _) = NewSession();
+        TestClient a = Join(s, "A");
+        Join(s, "B");
+        TestClient again = Join(s, "A"); // тот же адрес, прежнее соединение сервер ещё считает живым
+        var welcome = Assert.IsType<WelcomeMessage>(again.Received.First());
+        Assert.Equal(a.PlayerId, welcome.PlayerId);
+        Assert.False(a.Conn.IsOpen);
+        Assert.Equal(2, s.Players.Count);
+    }
+
+    [Theory]
+    [InlineData("steam:friend-1a2b3c4d#101", "steam:friend-1a2b3c4d#205", true)]
+    [InlineData("steam:friend-1a2b3c4d#101", "steam:friend-99887766#205", false)]
+    [InlineData("steam:friend#101", "steam:friend#205", false)]
+    [InlineData("192.168.1.5:50100", "192.168.1.5:50211", true)]
+    [InlineData("192.168.1.5:50100", "192.168.1.6:50100", false)]
+    [InlineData("[2001:db8::1]:50100", "[2001:db8::1]:60000", true)]
+    [InlineData("10.0.0.2:5000 (+120 мс)", "10.0.0.2:6000", true)]
+    [InlineData("quic:10.0.0.2:5000", "tcp:10.0.0.2:6000", true)]
+    [InlineData("quic:[::1]:5000", "quic:[::1]:6000", true)]
+    [InlineData("quic:10.0.0.2:5000", "quic:10.0.0.3:5000", false)]
+    public void ClientAddressComparison(string a, string b, bool same) => Assert.Equal(same, Session.SameClientAddress(a, b));
 
     [Fact]
     public void SilentOrWrongFirstMessageIsDropped()

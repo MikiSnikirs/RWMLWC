@@ -145,6 +145,13 @@ public static class SteamNet
         return (a, b);
     }
 
+    private static string IdentityHash(ulong steamId)
+    {
+        if (steamId == 0) return "0";
+        byte[] h = System.Security.Cryptography.SHA256.HashData(BitConverter.GetBytes(steamId));
+        return BitConverter.ToString(h, 0, 4).Replace("-", "").ToLowerInvariant();
+    }
+
     private static SteamConnection Register(HSteamNetConnection handle, string remote)
     {
         ApplyConnectionConfig(handle);
@@ -179,7 +186,9 @@ public static class SteamNet
                     SteamNetworkingSockets.CloseConnection(e.m_hConn, 0, "accept failed", false);
                     return;
                 }
-                SteamConnection incoming = Register(e.m_hConn, "steam:friend#" + e.m_hConn.m_HSteamNetConnection); // номер соединения, не SteamID
+                // Номер соединения и короткий хеш SteamID (сам SteamID в журналы не пишем): по хешу сервер узнаёт того же
+                // игрока при переподключении и закрывает его оборванное соединение (Session.SameClientAddress).
+                SteamConnection incoming = Register(e.m_hConn, "steam:friend-" + IdentityHash(e.m_info.m_identityRemote.GetSteamID().m_SteamID) + "#" + e.m_hConn.m_HSteamNetConnection);
                 Accepted?.Invoke(incoming);
                 return;
             }

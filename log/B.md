@@ -2,6 +2,14 @@
 
 Пишет только агент B. Новые записи сверху. Правила — `AGENTS.md`, раздел «Журналы».
 
+## 2026-12-03 19:00 МСК — Агент B — ленивые кэши модов; крестик Romance on the Rim; «такой игрок уже есть»; 0.0.15 (v24)
+
+- Десинк 20:12 (пользователь: «начался, как только открыл карту мира», 0.0.13): повтор с `-Compare` записью Miki — тот же случай Need_Romance у Mikael (исправлено в 0.0.14).
+- **Ленивые кэши модов** (`Compat/LazyCacheGuard.cs`, вместо RomanceOnTheRimCaches): поиск по всем 288 сборкам модов сборки (дополнительно разобрано 163) — свойства, пишущие тик в поле. Защищены (вне симуляции поля кэша после чтения возвращаются): Romance on the Rim (3), CE `CompFireSelection`/`CompOpportunisticSwitch.NightVisionEfficiency`, `CompTacticalManager.TargetedByEnemy`, Fortified `PileNetwork.Survey`, `AirspaceRestrictionUtility.ActiveZones`, DMS `OccultechSanctionUtility.CourtMartialOngoing/IsAllyLocked`, WVC `ScenPart_PawnModifier_DynamicXenotypes.XenotypeGetterDefs`, Core40k `Comp_ConversionField.FieldActive`, `GameComponent_PersistentQuests.PlayerTechLevel`, `Gene_DisabledBy.Active`. Только отрисовка (не трогал): лазерные пушки VEF/CE, снаряды VEF, `MapComponent_InterceptEffects.LiveChunks`, `CompTransferConsole.Issues`.
+- **Крестик «отключить потребность романтики»** (`Compat/RomanceOnTheRimForcedInactive.cs`): синхронный метод `SetForcedInactive(пешка)` через свой API, лямбда кнопки находится по записи поля `forcedInactive`.
+- **«Игрок с таким именем уже в сессии» после обрыва**: сервер ещё считал прежнее соединение живым. Тот же игрок с того же адреса (`Session.SameClientAddress`: IP без порта и схемы quic/tcp, Steam — короткий хеш SteamID в имени соединения `steam:friend-<хеш>#<номер>`, сам SteamID в журнал не пишется) закрывает прежнее соединение и входит под своим номером. Юнит: +11.
+Проверка: коллекция + VTE, `modwinclicks` — 934/934, предупреждений об отсутствующих полях нет. Юнит 202/202.
+
 ## 2026-12-03 18:20 МСК — Агент B — бесконечный десинк: кэши Romance on the Rim; журнал Rand в повторе; 0.0.14
 
 Бесконечный десинк 03.12 19:38–19:40 (местное время пользователя): после каждого общего снимка через 50–500 тиков «rand» (иногда thingHp). Отчёт Miki пришёл с записью (0.0.12). Повтор записи пользователя с `-Compare` записью Miki: с хешами Miki 266/266, со своей — расхождение на 2861280 (rand) — отклонялась игра пользователя.

@@ -528,6 +528,32 @@ public sealed class Session
         }
     }
 
+    /// <summary>Адрес клиента без порта и пометок задержки: Steam ID, IP (v4/v6) или имя соединения в памяти.</summary>
+    public static bool SameClientAddress(string a, string b)
+    {
+        static string Host(string r)
+        {
+            int note = r.IndexOf(" (", StringComparison.Ordinal);
+            if (note >= 0) r = r.Substring(0, note);
+            if (r.StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
+            {
+                // «steam:friend-<хеш SteamID>#<номер соединения>»: номер у каждого соединения свой, игрока определяет хеш.
+                int hash = r.IndexOf('#');
+                string id = hash > 0 ? r.Substring(0, hash) : r;
+                return id == "steam:friend" ? "" : id; // старый вид без хеша — не узнаём
+            }
+            if (r.StartsWith("mem:", StringComparison.Ordinal)) return r;
+            foreach (string scheme in new[] { "quic:", "tcp:" })
+                if (r.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) { r = r.Substring(scheme.Length); break; }
+            int bracket = r.LastIndexOf(']');
+            if (r.StartsWith("[", StringComparison.Ordinal) && bracket > 0) return r.Substring(1, bracket - 1);
+            int colon = r.LastIndexOf(':');
+            return colon > 0 && r.IndexOf(':') == colon ? r.Substring(0, colon) : r;
+        }
+        string ha = Host(a), hb = Host(b);
+        return ha.Length > 0 && string.Equals(ha, hb, StringComparison.OrdinalIgnoreCase);
+    }
+
     private void Handshake(IConnection connection, HelloMessage hello)
     {
         string? reject = null;
@@ -568,6 +594,14 @@ public sealed class Session
         }
 
         Player? existing = _players.FirstOrDefault(p => p.Name == hello.PlayerName);
+        // Тот же игрок вернулся с того же адреса (Steam ID или IP), а прежнее соединение сервер ещё не счёл оборванным
+        // (обрыв замечается не сразу): прежнее закрывается, игрок входит под своим номером. Жалоба 03.12: «после вылета
+        // или перехоста пишет "такой игрок уже есть на сервере"».
+        if (reject == null && existing != null && existing.Online && SameClientAddress(existing.Connection.Remote, connection.Remote))
+        {
+            _log($"«{hello.PlayerName}» входит снова с того же адреса ({connection.Remote}) — прежнее соединение ({existing.Connection.Remote}) закрыто");
+            existing.Connection.Close("тот же игрок переподключился");
+        }
         if (reject == null && existing != null && existing.Online)
             (reason, reject) = (RejectReason.NameTaken, "игрок с таким именем уже в сессии");
         if (reject == null && existing == null && _players.Count(p => p.Online) >= _options.MaxPlayers)
