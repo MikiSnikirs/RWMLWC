@@ -71,6 +71,13 @@ public static class JoinMemory
         set { Set("configswritten", string.Join("|", value)); Save(); }
     }
 
+    /// <summary>Последний выбранный цвет игрока (0xRRGGBB; 0 — не выбирал): при следующем входе он ставится сам.</summary>
+    public static int SavedColor
+    {
+        get => int.TryParse(Get("color"), out int c) ? c : 0;
+        set { Set("color", value.ToString()); Save(); }
+    }
+
     /// <summary>После перезапуска игры подключиться туда же, куда подключались последний раз.</summary>
     public static void RequestRejoinAfterRestart()
     {

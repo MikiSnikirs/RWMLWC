@@ -31,7 +31,8 @@ public static class ProtocolInfo
     /// 18 — перенос температуры комнат и порядок комнат не срабатывают на вложенных вызовах перестройки регионов (0.0.5);
     /// 19 — команда «раздать мой мир» (редактор пешек), игровые изменения 0.0.6;
     /// 20 — синхронные методы RimHUD и путь полей пси-фокуса Multiplayer (номера и ключи команд Multiplayer API), 0.0.8;
-    public const int ProtocolVersion = 20;
+    /// 21 — настройки YART сверяются частично (ModConfigSync.PartialSettings), перенос вещей и пауза заказов, 0.0.10;
+    public const int ProtocolVersion = 21;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

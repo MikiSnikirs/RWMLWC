@@ -544,6 +544,8 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 700, "modwin: eject", ModWinEject));
             sessionSteps.Enqueue((startTick + 800, "modwin: user bugs 03.12", ModWinUserBugs));
             // F9 у Miki (жалоба 03.12: «нажал F9 — десинк»): вкладка «История», все три страницы.
+            sessionSteps.Enqueue((startTick + 860, "install: reinstall #1", () => ReinstallTwice(0)));
+            sessionSteps.Enqueue((startTick + 940, "install: reinstall #2", () => ReinstallTwice(1)));
             sessionSteps.Enqueue((startTick + 850, "bill: ShouldDoNow from UI", () =>
             {
                 RecipeDef? rd = DefDatabase<RecipeDef>.AllDefsListForReading.FirstOrDefault(r => r.ProducedThingDef != null);
@@ -3716,6 +3718,27 @@ public static class TestAutomation
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
     private static int userBugsPawnId = -1;
 
+    // Расхождения 03.12 (стул, обогреватель): повторный перенос одной вещи — как игрок: нажатие «Переустановить»
+    // (убирает прежние чертежи переноса) и постановка чертежа в другой клетке.
+    private static void ReinstallTwice(int round)
+    {
+        Map map = Find.Maps[0];
+        if (ValueCodec.FindThing(map, modWinBasinId) is not Building b) { Note("install: basin is gone"); return; }
+        try
+        {
+            Find.Selector.ClearSelection();
+            Find.Selector.Select(b);
+            InstallBlueprintUtility.CancelBlueprintsFor(b); // как Designator_Install.ProcessInput
+            Designator_Install des = new Designator_Install();
+            IntVec3 c = b.Position + new IntVec3(round == 0 ? 6 : -6, 0, 3);
+            AcceptanceReport ok = des.CanDesignateCell(c);
+            if (ok.Accepted) des.DesignateSingleCell(c);
+            int n = map.listerThings.AllThings.Count(t => t is Blueprint_Install bi && bi.ThingToInstall == b);
+            Note($"install: round {round} at {c} accepted={ok.Accepted} {ok.Reason}, local install blueprints {n}");
+        }
+        catch (Exception ex) { Note("install: FAILED " + ex.GetType().Name + ": " + ex.Message); }
+    }
+
     private static void HistoryTab(int page)
     {
         try
@@ -5309,6 +5332,7 @@ public static class TestAutomation
             Note($"summary: modwin item {modWinItemId} x{item?.stackCount ?? -1}, forbidden same-def stacks [{ejected}]");
             Pawn? ub = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
             Note($"summary: userbugs pawn {ub?.thingIDNumber} psyfocus {ub?.psychicEntropy?.TargetPsyfocus:F2} selftend {ub?.playerSettings?.selfTend}");
+            Note($"summary: install blueprints [{string.Join(",", Find.Maps[0].listerThings.AllThings.OfType<Blueprint_Install>().OrderBy(t => t.thingIDNumber).Select(t => t.thingIDNumber + "@" + t.Position.x + "," + t.Position.z))}]");
         }
         foreach (Map map in Find.Maps)
         {

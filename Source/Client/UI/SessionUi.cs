@@ -111,7 +111,13 @@ public static class SessionUi
         }
     }
 
-    public static void ChooseColor(int rgb) => LockstepClient.TrySend(new ChooseColorMessage { Color = rgb });
+    public static void ChooseColor(int rgb)
+    {
+        if (LockstepClient.TrySend(new ChooseColorMessage { Color = rgb }) && !TestAutomation.AutomationActive)
+        {
+            RWMLWC.Client.Net.JoinMemory.SavedColor = rgb; // запомнить между сессиями
+        }
+    }
 
     public static string NameOf(int playerId)
     {
@@ -390,15 +396,26 @@ internal static class Patch_MapInterface_SessionStatus
 internal static class StatusLineView
 {
     private static bool _colorAsked;
+    private static float _savedColorSentAt = -1f;
 
     internal static void OnGUI()
     {
-        // Первый вход в сессию: цвет ещё не выбран — предложить выбрать (T-064).
-        if (!LockstepClient.InSession) _colorAsked = false;
+        // Вход в сессию без цвета: сначала прошлый выбранный цвет (запоминается между сессиями), если он занят или
+        // его не было — предложить выбрать (T-064).
+        if (!LockstepClient.InSession) { _colorAsked = false; _savedColorSentAt = -1f; }
         else if (!_colorAsked && !TestAutomation.AutomationActive && SessionUi.Players.Any(p => p.PlayerId == LockstepClient.PlayerId) && SessionUi.ColorOf(LockstepClient.PlayerId) == PlayerColors.None)
         {
-            _colorAsked = true;
-            ModNotifications.Post("color", "Выберите свой цвет", () => new Dialog_ChooseColor());
+            int saved = RWMLWC.Client.Net.JoinMemory.SavedColor;
+            if (saved != PlayerColors.None && _savedColorSentAt < 0f)
+            {
+                _savedColorSentAt = Time.realtimeSinceStartup;
+                LockstepClient.TrySend(new ChooseColorMessage { Color = saved });
+            }
+            else if (_savedColorSentAt < 0f || Time.realtimeSinceStartup - _savedColorSentAt > 3f)
+            {
+                _colorAsked = true;
+                ModNotifications.Post("color", "Выберите свой цвет", () => new Dialog_ChooseColor());
+            }
         }
         if (SessionUi.ColorOf(LockstepClient.PlayerId) != PlayerColors.None) ModNotifications.Remove("color");
         InfoPanel.OnGUI();

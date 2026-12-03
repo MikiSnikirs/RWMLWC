@@ -122,6 +122,7 @@ public static class Reconnect
     /// <summary>Раз в кадр в загруженной игре.</summary>
     public static void Frame()
     {
+        HostedSession.Frame();
         JoinMemory.RetryFrame();
         AutoFrame();
         if (_selfTestAt > 0 && Time.realtimeSinceStartup >= _selfTestAt && _selfTestArm is { } a)
