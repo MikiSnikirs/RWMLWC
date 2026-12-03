@@ -587,6 +587,13 @@ public static class TestAutomation
             if (cfg.issuer) sessionSteps.Enqueue((startTick + 2100, "share world", () => LockstepClient.ShareMyWorld("тест: снаряжение после снимка")));
             sessionSteps.Enqueue((startTick + 2700, "gear: after share", () => GearNote("after")));
         }
+        if (cfg.issuer && cfg.scenario == "modwinclicks")
+        {
+            // Жалоба 03.12: «кнопка Удалить не работает в областях и планировках».
+            sessionSteps.Enqueue((startTick + 2720, "delete: create area and plan", () => DeleteTest(0)));
+            sessionSteps.Enqueue((startTick + 2820, "delete: delete area and plan", () => DeleteTest(1)));
+            sessionSteps.Enqueue((startTick + 2880, "delete: plan gizmo", () => DeleteTest(2)));
+        }
         if (cfg.issuer && cfg.scenario == "modweapons")
         {
             // T-084, проход 2: кнопки модов на снаряжении тестовых колонистов — после каждой смены снаряжения.
@@ -3746,6 +3753,61 @@ public static class TestAutomation
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
     private static int userBugsPawnId = -1;
 
+    private static List<IntVec3> DeleteCells(Map map, int dz)
+    {
+        var list = new List<IntVec3>();
+        for (int x = 0; x < 4; x++) for (int z = 0; z < 2; z++) list.Add(map.Center + new IntVec3(-30 + x, 0, -30 + dz + z));
+        return list;
+    }
+
+    private static void DeleteTest(int phase)
+    {
+        Map map = Find.Maps[0];
+        try
+        {
+            if (phase == 0)
+            {
+                bool made = map.areaManager.TryMakeNewAllowed(out Area_Allowed area); // окно «Области»: «Новая»
+                Designator_Plan_Add? des = DefDatabase<DesignationCategoryDef>.AllDefsListForReading.SelectMany(c => c.AllResolvedDesignators).OfType<Designator_Plan_Add>().FirstOrDefault();
+                IntVec3 c0 = map.Center + new IntVec3(-20, 0, -20);
+                var cells = new List<IntVec3>();
+                for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) cells.Add(c0 + new IntVec3(x, 0, z));
+                Find.Selector.ClearSelection();
+                if (des != null) des.DesignateMultiCell(cells);
+                // Кисти: расширить разрешённую область «Область 1», зона склада.
+                Area_Allowed? first = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+                Designator_AreaAllowed.selectedArea = first;
+                new Designator_AreaAllowedExpand().DesignateMultiCell(DeleteCells(map, 10));
+                new Designator_ZoneAddStockpile_Resources().DesignateMultiCell(DeleteCells(map, 30));
+                Note($"delete: area made={made}, plan designator={(des != null)}, plans {map.planManager.AllPlans.Count}, allowed area {first?.ID}");
+                return;
+            }
+            if (phase == 1)
+            {
+                Area_Allowed? first = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderBy(a => a.ID).FirstOrDefault();
+                Designator_AreaAllowed.selectedArea = first;
+                new Designator_AreaAllowedClear().DesignateMultiCell(DeleteCells(map, 10).Take(4));
+                new Designator_Plan_Remove().DesignateMultiCell(new[] { map.Center + new IntVec3(-20, 0, -20), map.Center + new IntVec3(-19, 0, -20) });
+                new Designator_ZoneDelete().DesignateMultiCell(DeleteCells(map, 30));
+                Area_Allowed? last = map.areaManager.AllAreas.OfType<Area_Allowed>().OrderByDescending(a => a.ID).FirstOrDefault();
+                last?.Delete(); // кнопка «Удалить» окна «Области»
+                Note($"delete: brushes sent, area {last?.ID} delete sent");
+                return;
+            }
+            Plan? plan = map.planManager.AllPlans.FirstOrDefault(p => p.Cells.Contains(map.Center + new IntVec3(-18, 0, -18)));
+            bool sent = false;
+            if (plan != null)
+            {
+                Find.Selector.ClearSelection();
+                Find.Selector.Select(plan);
+                string label = "CommandDeletePlanLabel".Translate();
+                sent = GizmoCommands.SendClick(map, plan, g => (g as Command)?.defaultLabel == label);
+            }
+            Note($"delete: plan {(plan != null ? ValueCodec.PlanId(plan).ToString() : "none")} delete sent={sent}");
+        }
+        catch (Exception ex) { Note("delete: FAILED " + ex.GetType().Name + ": " + ex.Message); }
+    }
+
     private static void GearNote(string when)
     {
         Map map = Find.Maps[0];
@@ -5368,6 +5430,7 @@ public static class TestAutomation
             Note($"summary: modwin item {modWinItemId} x{item?.stackCount ?? -1}, forbidden same-def stacks [{ejected}]");
             Pawn? ub = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
             Note($"summary: userbugs pawn {ub?.thingIDNumber} psyfocus {ub?.psychicEntropy?.TargetPsyfocus:F2} selftend {ub?.playerSettings?.selfTend}");
+            Note($"summary: areas [{string.Join(",", Find.Maps[0].areaManager.AllAreas.OfType<Area_Allowed>().Select(a => a.ID + ":" + a.Label + ":" + a.TrueCount))}] plans [{string.Join(",", Find.Maps[0].planManager.AllPlans.Select(p => ValueCodec.PlanId(p) + ":" + p.Cells.Count))}] zones {Find.Maps[0].zoneManager.AllZones.Count}");
             Note($"summary: install blueprints [{string.Join(",", Find.Maps[0].listerThings.AllThings.OfType<Blueprint_Install>().OrderBy(t => t.thingIDNumber).Select(t => t.thingIDNumber + "@" + t.Position.x + "," + t.Position.z))}]");
         }
         foreach (Map map in Find.Maps)

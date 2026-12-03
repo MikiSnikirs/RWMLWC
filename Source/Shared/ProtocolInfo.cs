@@ -35,7 +35,8 @@ public static class ProtocolInfo
     /// 22 — синхронные методы Combat Extended (модуль мультиплеера CE через наш API), 0.0.11;
     /// 23 — PlayerState.Busy: игрок занят перестройкой карты мира, часы его не ждут, 0.0.13;
     /// 24 — синхронный метод Romance on the Rim (отключить потребность), переподключение того же игрока, 0.0.15;
-    public const int ProtocolVersion = 24;
+    /// 25 — планы карты в выделении автора и как владельцы кнопок (KPlan, RefPlan), 0.0.17;
+    public const int ProtocolVersion = 25;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";
