@@ -41,6 +41,8 @@ public static class SharedWindows
         public Action<int>? slider;
         public bool closed;
         public bool shownHere;
+        /// <summary>Этот игрок видел приглашение и закрыл его (или окно) — колокольчик ради этой записи больше не зовёт.</summary>
+        public bool dismissed;
         public readonly Dictionary<int, int> counts = new Dictionary<int, int>(); // номер вещи → количество
 
         public string Title => window is Dialog_MessageBox box && !box.title.NullOrEmpty() ? box.title : WindowName(window);
@@ -82,8 +84,16 @@ public static class SharedWindows
         return null;
     }
 
+    /// <summary>
+    /// Окно-сообщение без действий (только «OK», например примечание «постройка поверх руды») синхронизировать нечем.
+    /// Раньше оно становилось общим у остальных, а у автора (открывшего его из интерфейса, мимо команды) — нет:
+    /// автор не присылал «закрыто», и приглашение «в общее окно» висело у остальных до перезагрузки (жалоба 03.12).
+    /// </summary>
     private static bool Supported(Window window) =>
-        window is Dialog_MessageBox || window is Dialog_Slider || (!(window is Dialog_Trade) && TransferablesFieldOf(window) != null);
+        (window is Dialog_MessageBox box && HasAnyAction(box)) || window is Dialog_Slider || (!(window is Dialog_Trade) && TransferablesFieldOf(window) != null);
+
+    private static bool HasAnyAction(Dialog_MessageBox box) =>
+        box.buttonAAction != null || box.buttonBAction != null || box.buttonCAction != null || box.acceptAction != null || box.cancelAction != null;
 
     /// <summary>
     /// Из VirtualUi.OnWindowAdd при исполнении команды. null — окно не из общих (как раньше); иначе — показывать ли его здесь.
@@ -209,6 +219,7 @@ public static class SharedWindows
                 continue;
             }
             e.shownHere = false;
+            e.dismissed = true;
             if (e.author == LockstepClient.PlayerId)
             {
                 Send(Begin(e, OpClose));
@@ -356,13 +367,14 @@ public static class SharedWindows
             return;
         }
         EnsureGame();
-        bool any = Open.Any(e => !e.shownHere && e.author != LockstepClient.PlayerId);
-        // Приглашение ждёт за кнопкой уведомлений RWMLWC, а не открывается само.
+        bool any = Open.Any(e => !e.shownHere && !e.dismissed && e.author != LockstepClient.PlayerId);
+        // Приглашение ждёт за кнопкой уведомлений RWMLWC, а не открывается само. Открыто или закрыто игроком —
+        // колокольчик убирается (раньше оставался при открытом приглашении и возвращался после крестика).
         if (any && !Find.WindowStack.IsOpen<Dialog_SharedInvite>())
         {
             RWMLWC.Client.SessionView.ModNotifications.Post("shared", "Приглашение в общее окно", () => new Dialog_SharedInvite());
         }
-        else if (!any)
+        else
         {
             RWMLWC.Client.SessionView.ModNotifications.Remove("shared");
         }
@@ -387,6 +399,13 @@ public sealed class Dialog_SharedInvite : RWMLWC.Client.SessionView.ModWindow
     protected override void SetInitialSizeAndPosition()
     {
         windowRect = new Rect((UI.screenWidth - InitialSize.x) / 2f, 60f, InitialSize.x, InitialSize.y);
+    }
+
+    public override void PostClose()
+    {
+        base.PostClose();
+        // Закрыл приглашение — эти окна больше не зовут (новые — позовут).
+        foreach (SharedWindows.Entry e in SharedWindows.Open.Where(e => !e.shownHere && e.author != LockstepClient.PlayerId)) e.dismissed = true;
     }
 
     public override void DoWindowContents(Rect inRect)
