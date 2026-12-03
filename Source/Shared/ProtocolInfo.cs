@@ -27,7 +27,8 @@ public static class ProtocolInfo
     /// отчёты об ошибке сервер пересылает остальным игрокам (&lt;c&gt;SnapshotChunk&lt;/c&gt; с &lt;c&gt;BugReportMapId&lt;/c&gt;, в &lt;c&gt;Tick&lt;/c&gt; — номер игрока).
     /// 15 — ползунки кнопок модов (SliderSync.SetSliderTarget в списке MethodCommands), реформа идеологии и др. окна (UiGapSync);
     /// 16 — ход симуляции изменён без смены формата: постоянный порядок клеток зон, форк Pick Up And Haul, цель турелей модов (0.0.3);
-    public const int ProtocolVersion = 16;
+    /// 17 — клетка летящей пешки (PawnFlyer) считается в тике, а не при отрисовке (0.0.4);
+    public const int ProtocolVersion = 17;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";
