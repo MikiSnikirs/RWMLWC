@@ -559,6 +559,34 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 1100, "history: statistics", () => HistoryTab(2)));
             sessionSteps.Enqueue((startTick + 1200, "history: close", () => HistoryTab(-1)));
         }
+        if (cfg.scenario == "modwinclicks")
+        {
+            // Жалобы 03.12: «открыл карту мира — у второго пауза» — карта мира у автора, у второго смотрим perf;
+            // «оружие после десинка в инвентаре» — снаряжение до и после общего снимка (у обоих). Очередь шагов — по порядку.
+            if (cfg.issuer)
+            {
+                sessionSteps.Enqueue((startTick + 1000, "world: show", () =>
+                {
+                    MainButtonDef world = DefDatabase<MainButtonDef>.GetNamed("World");
+                    world.Worker.Activate(); // как кнопка «Мир» внизу экрана
+                    Note($"world: shown by button, selected={RimWorld.Planet.WorldRendererUtility.WorldSelected}, speed={Find.TickManager.CurTimeSpeed}, paused={Find.TickManager.Paused}, session pause={LockstepClient.ForcePausedInSession()}, frame={UnityEngine.Time.frameCount}, tick={Find.TickManager.TicksGame}, t={UnityEngine.Time.realtimeSinceStartup:F1}");
+                }));
+                for (int k = 1050; k <= 1950; k += 150)
+                {
+                    int kk = k;
+                    sessionSteps.Enqueue((startTick + kk, "world: probe1", () => Note($"world: probe1 +{kk} frame={UnityEngine.Time.frameCount} t={UnityEngine.Time.realtimeSinceStartup:F1} players=[{string.Join(",", RWMLWC.Client.SessionView.SessionUi.Players.Select(p => p.PlayerId + ":behind" + p.BehindMs + (p.HoldsClock ? ":HOLDS" : "")))}]")));
+                }
+                sessionSteps.Enqueue((startTick + 2000, "world: hide", () => { Note($"world: before hide frame={UnityEngine.Time.frameCount}, tick={Find.TickManager.TicksGame}, t={UnityEngine.Time.realtimeSinceStartup:F1}"); CameraJumper.TryHideWorld(); Note($"world: hidden, session pause={LockstepClient.ForcePausedInSession()}"); }));
+            }
+            for (int k = 1100; k <= 1900; k += 200)
+            {
+                int kk = k;
+                sessionSteps.Enqueue((startTick + kk, "world: probe", () => Note($"world: probe +{kk} frame={UnityEngine.Time.frameCount} t={UnityEngine.Time.realtimeSinceStartup:F1} players=[{string.Join(",", RWMLWC.Client.SessionView.SessionUi.Players.Select(p => p.PlayerId + ":behind" + p.BehindMs + (p.HoldsClock ? ":HOLDS" : "")))}] speed={Find.TickManager.CurTimeSpeed} paused={Find.TickManager.Paused} worldView={RimWorld.Planet.WorldRendererUtility.WorldSelected} force={LockstepClient.ForcePausedInSession()}")));
+            }
+            sessionSteps.Enqueue((startTick + 2050, "gear: before share", () => GearNote("before")));
+            if (cfg.issuer) sessionSteps.Enqueue((startTick + 2100, "share world", () => LockstepClient.ShareMyWorld("тест: снаряжение после снимка")));
+            sessionSteps.Enqueue((startTick + 2700, "gear: after share", () => GearNote("after")));
+        }
         if (cfg.issuer && cfg.scenario == "modweapons")
         {
             // T-084, проход 2: кнопки модов на снаряжении тестовых колонистов — после каждой смены снаряжения.
@@ -3717,6 +3745,14 @@ public static class TestAutomation
 
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
     private static int userBugsPawnId = -1;
+
+    private static void GearNote(string when)
+    {
+        Map map = Find.Maps[0];
+        string s = string.Join(" | ", map.mapPawns.FreeColonistsSpawned.OrderBy(p => p.thingIDNumber).Select(p =>
+            p.thingIDNumber + ":" + (p.equipment?.Primary?.def.defName ?? "-") + "/inv[" + string.Join(",", p.inventory?.innerContainer.Where(t => t.def.IsWeapon).Select(t => t.def.defName) ?? Enumerable.Empty<string>()) + "]"));
+        Note($"gear: {when} tick {Find.TickManager.TicksGame}: {s}");
+    }
 
     // Расхождения 03.12 (стул, обогреватель): повторный перенос одной вещи — как игрок: нажатие «Переустановить»
     // (убирает прежние чертежи переноса) и постановка чертежа в другой клетке.
