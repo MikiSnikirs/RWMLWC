@@ -29,6 +29,51 @@ namespace RWMLWC.Client.Sim;
 // ОТКАЧЕНА: m6 дал систематическое расхождение каждые 60 тиков — пропуск кадровых перестроек
 // ломает что-то ещё (кадровый код читает регионы и меняет состояние). Третий механизм
 // (момент пересоздания комнат → сброс температуры) остаётся открытым; данные m5/m6 в репозитории.
+/// <summary>
+/// Общее для наших патчей на перестройку регионов. Игра зовёт TryRebuildDirtyRegionsAndRooms и изнутри уже идущей
+/// перестройки (GetValidRegionAt при регистрации вещей нового региона — тысячи раз) и сразу выходит по полю working;
+/// наши префиксы обязаны выходить так же — иначе они работают на каждый вложенный вызов (рывки в десятки секунд при
+/// падении метеорита) и вмешиваются посреди перестройки.
+/// </summary>
+internal static class RegionRebuildGate
+{
+    private static readonly AccessTools.FieldRef<RegionAndRoomUpdater, bool> Working =
+        AccessTools.FieldRefAccess<RegionAndRoomUpdater, bool>("working");
+    internal static readonly AccessTools.FieldRef<RegionGrid, Region[]> GridArray =
+        AccessTools.FieldRefAccess<RegionGrid, Region[]>("regionGrid");
+
+    /// <summary>Этот вызов действительно перестроит регионы (как проверяет сама игра).</summary>
+    internal static bool WillRebuild(RegionAndRoomUpdater updater) =>
+        !Working(updater) && updater.Enabled && updater.AnythingToRebuild;
+
+    /// <summary>Индексы клеток комнаты — то же множество, что Room.Cells, но по сетке регионов, без перечислителей.</summary>
+    internal static void CellIndices(Room room, Region[] grid, int sizeX, List<int> into)
+    {
+        into.Clear();
+        List<District> districts = room.Districts;
+        for (int d = 0; d < districts.Count; d++)
+        {
+            List<Region> regions = districts[d].Regions;
+            for (int i = 0; i < regions.Count; i++)
+            {
+                Region region = regions[i];
+                CellRect rect = region.extentsClose;
+                for (int z = rect.minZ; z <= rect.maxZ; z++)
+                {
+                    int row = z * sizeX;
+                    for (int x = rect.minX; x <= rect.maxX; x++)
+                    {
+                        if (grid[row + x] == region)
+                        {
+                            into.Add(row + x);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 [HarmonyPatch(typeof(RegionAndRoomUpdater), nameof(RegionAndRoomUpdater.TryRebuildDirtyRegionsAndRooms))]
 internal static class Patch_RegionAndRoomUpdater_RoomOrder
 {
@@ -39,9 +84,14 @@ internal static class Patch_RegionAndRoomUpdater_RoomOrder
 
     private static bool Prefix(RegionAndRoomUpdater __instance, ref bool __state)
     {
-        __state = LockstepClient.InSession && __instance.AnythingToRebuild;
+        __state = LockstepClient.InSession && RegionRebuildGate.WillRebuild(__instance);
         return true;
     }
+
+    /// <summary>Только для проверки (TestAutomation): сверять быстрый ключ с полным обходом клеток.</summary>
+    internal static bool VerifyKeys;
+    internal static int VerifyMismatches;
+    internal static int VerifyChecked;
 
     private static void Postfix(RegionAndRoomUpdater __instance, bool __state)
     {
@@ -55,17 +105,21 @@ internal static class Patch_RegionAndRoomUpdater_RoomOrder
         {
             return;
         }
+        Region[] grid = RegionRebuildGate.GridArray(map.regionGrid);
+        int sizeX = map.Size.x;
         var keyed = new List<(int key, Room room)>(rooms.Count);
         foreach (Room r in rooms)
         {
-            int min = int.MaxValue;
-            foreach (IntVec3 c in r.Cells)
+            int min = MinCellIndex(r, grid, sizeX);
+            if (VerifyKeys)
             {
-                int idx = map.cellIndices.CellToIndex(c);
-                if (idx < min)
+                int slow = int.MaxValue;
+                foreach (IntVec3 c in r.Cells)
                 {
-                    min = idx;
+                    slow = System.Math.Min(slow, map.cellIndices.CellToIndex(c));
                 }
+                VerifyChecked++;
+                if (slow != min) VerifyMismatches++;
             }
             keyed.Add((min, r));
         }
@@ -74,5 +128,59 @@ internal static class Patch_RegionAndRoomUpdater_RoomOrder
         {
             rooms[i] = keyed[i].room;
         }
+    }
+
+    /// <summary>
+    /// Наименьший индекс клетки комнаты (z * ширина + x) — тот же ключ, что полный обход Room.Cells, но без него:
+    /// регион, чей прямоугольник не может дать индекс меньше найденного, пропускается, а в регионе строки
+    /// читаются снизу до первой своей клетки. Полный обход (вся «улица» — почти вся карта, через перечислители)
+    /// после каждой перестройки регионов давал рывки в десятки секунд: при падении метеорита поиск места для
+    /// обломков перестраивает регионы сотни раз (сборка 3848446320, сценарий modevents: тик 20–55 с).
+    /// </summary>
+    private static int MinCellIndex(Room room, Region[] grid, int sizeX)
+    {
+        int best = int.MaxValue;
+        List<District> districts = room.Districts;
+        for (int d = 0; d < districts.Count; d++)
+        {
+            List<Region> regions = districts[d].Regions;
+            for (int i = 0; i < regions.Count; i++)
+            {
+                Region region = regions[i];
+                CellRect rect = region.extentsClose;
+                if (rect.minZ * sizeX + rect.minX >= best)
+                {
+                    continue;
+                }
+                for (int z = rect.minZ; z <= rect.maxZ; z++)
+                {
+                    int rowStart = z * sizeX;
+                    if (rowStart + rect.minX >= best)
+                    {
+                        break;
+                    }
+                    bool found = false;
+                    for (int x = rect.minX; x <= rect.maxX; x++)
+                    {
+                        int idx = rowStart + x;
+                        if (idx >= best)
+                        {
+                            break;
+                        }
+                        if (grid[idx] == region)
+                        {
+                            best = idx;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        return best;
     }
 }

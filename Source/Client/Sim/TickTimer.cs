@@ -21,7 +21,13 @@ internal static class TickTimer
         count = 0;
     }
 
-    internal static void Begin() => watch.Restart();
+    private static int gcAtBegin;
+
+    internal static void Begin()
+    {
+        gcAtBegin = System.GC.CollectionCount(0);
+        watch.Restart();
+    }
 
     private static int slowNotes;
 
@@ -29,13 +35,20 @@ internal static class TickTimer
     {
         totalTicks += watch.ElapsedTicks;
         count++;
-        TickProfiler.AfterTick();
         // Медленный тик (рывок у всех игроков): номер и длительность — для поиска тяжёлых событий (только автопрогон).
+        // Сборки мусора за тик и размер кучи: при куче в несколько ГБ полная сборка Mono идёт десятки секунд, и она
+        // приходится у игроков на один тик (выделения симуляции одинаковы) — её легко принять за тяжёлое событие.
         double ms = watch.ElapsedTicks * 1000.0 / Stopwatch.Frequency;
+        TickProfiler.AfterTick(ms);
+        if (Patch_RegionAndRoomUpdater_RoomOrder.VerifyKeys && Find.TickManager.TicksGame % 2500 == 0)
+            Sim.TestAutomation.Note($"roomkey check: {Patch_RegionAndRoomUpdater_RoomOrder.VerifyChecked} rooms, mismatches {Patch_RegionAndRoomUpdater_RoomOrder.VerifyMismatches}");
         if (ms > 150.0 && slowNotes < 60 && Sim.TestAutomation.AutomationActive)
         {
             slowNotes++;
-            Sim.TestAutomation.Note($"slow tick {Find.TickManager.TicksGame}: {ms:0} ms (tick % 60000 = {Find.TickManager.TicksGame % 60000}, % 2500 = {Find.TickManager.TicksGame % 2500})");
+            int gcs = System.GC.CollectionCount(0) - gcAtBegin;
+            long heapMb = UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong() / (1024 * 1024);
+            long usedMb = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() / (1024 * 1024);
+            Sim.TestAutomation.Note($"slow tick {Find.TickManager.TicksGame}: {ms:0} ms (tick % 60000 = {Find.TickManager.TicksGame % 60000}, % 2500 = {Find.TickManager.TicksGame % 2500}), gc {gcs}, mono heap {usedMb}/{heapMb} MB");
         }
     }
 
