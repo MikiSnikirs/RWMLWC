@@ -1612,6 +1612,8 @@ public static class LockstepClient
             message.Parts.Add(new HashPart("thingStack", hash.thingStack));
             message.Parts.Add(new HashPart("thingHp", hash.thingHp));
             message.Parts.Add(new HashPart("pawnCount", (ulong)hash.pawnCount));
+            // Только подсказка: резервирования в общий хеш не входят (ReservationDigest).
+            message.Parts.Add(new HashPart("resv", ReservationDigest.Hash(maps[i])));
             // Таблицы — до отправки: повтор сравнивает хеш при отправке и сразу пишет таблицы расхождения.
             MapStateHasher.RecordThings(maps[i], tick); // таблица вещей этого Compute — для отчёта о расхождении
             MapStateHasher.RecordPawns(maps[i], tick); // для отчёта о расхождении — у всех на этом же тике

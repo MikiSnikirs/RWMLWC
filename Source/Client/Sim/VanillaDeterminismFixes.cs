@@ -720,6 +720,51 @@ internal static class Patch_ThingGrid_Register_SaveableOnly
 /// (GameComponent_WorldGenSiteFactionRepair) дозаполняет места мира со случайной клеткой, а GameComponent_Readiness
 /// назначает случайные сроки — у двух клиентов по-разному. Состояние Rand после загрузки возвращается прежним.
 /// </summary>
+/// <summary>
+/// LoadedGame компонентов игры в сессии — каждый на своём Rand, засеянном по имени типа компонента. Общий засеянный
+/// Rand загрузки (Patch_Game_LoadGame_SeedRand) сдвигается любым вызовом до компонента (у отдающего снимок и у
+/// входящего путь загрузки разный), и случайность в LoadedGame модов всё равно расходилась. Найдено тестом 03.12
+/// (desync, сборка 3848446320): Animal Traits (AnimalTraitsGameComponent.LoadedGame → InitializeTraitsForAllAnimals,
+/// пока в сейве нет отметки) раздавал диким животным разные черты у двух игроков — расхождение «pawns» на первом тике.
+/// </summary>
+[HarmonyPatch(typeof(GameComponentUtility), nameof(GameComponentUtility.LoadedGame))]
+internal static class Patch_GameComponentUtility_LoadedGame_PerComponentSeed
+{
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix()
+    {
+        if (LockstepClient.CurrentState == LockstepClient.State.Off || Current.Game == null) return true;
+        List<GameComponent> components = Current.Game.components;
+        for (int i = 0; i < components.Count; i++)
+        {
+            Rand.PushState(Patch_Game_LoadGame_SeedRand.LoadSeed ^ StableHash(components[i].GetType().FullName ?? ""));
+            try
+            {
+                components[i].LoadedGame();
+            }
+            catch (System.Exception ex)
+            {
+                Log.Error(ex.ToString());
+            }
+            finally
+            {
+                Rand.PopState();
+            }
+        }
+        return false;
+    }
+
+    private static int StableHash(string s)
+    {
+        unchecked
+        {
+            uint h = 2166136261;
+            foreach (char c in s) { h ^= c; h *= 16777619; }
+            return (int)h;
+        }
+    }
+}
+
 [HarmonyPatch(typeof(Game), nameof(Game.LoadGame))]
 internal static class Patch_Game_LoadGame_SeedRand
 {

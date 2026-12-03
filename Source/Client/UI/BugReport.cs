@@ -190,6 +190,7 @@ public static class BugReport
                         StringBuilder pawns = new StringBuilder();
                         MapStateHasher.DumpPawns(map, pawns);
                         AddText(zip, $"pawns-map{map.uniqueID}.txt", pawns.ToString());
+                        AddText(zip, $"reservations-map{map.uniqueID}.txt", RWMLWC.Client.Sim.ReservationDigest.Dump(map));
                         // Разбивка на тике, где сервер увидел расхождение, — одинаковый тик у обоих игроков.
                         int at = LockstepClient.DesyncHashTick;
                         string? atDump = at >= 0 ? MapStateHasher.PawnsAt(map.uniqueID, at) : null;
