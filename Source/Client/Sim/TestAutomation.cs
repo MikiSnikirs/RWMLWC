@@ -3714,6 +3714,22 @@ public static class TestAutomation
             Note("modwin: Nice Plants Menu not loaded");
             return;
         }
+        // Само окно (жалоба 03.12: пауза у всех, пока оно открыто): открыть, записать, держит ли оно паузу сессии, закрыть.
+        try
+        {
+            Find.Selector.ClearSelection();
+            Find.Selector.Select(basin);
+            if (System.Activator.CreateInstance(HarmonyLib.AccessTools.TypeByName("NicePlantsMenu.Dialog_PlantBrowser")) is Window browser)
+            {
+                Find.WindowStack.Add(browser);
+                Note($"modwin: plant browser window open, forcePause={browser.forcePause}, session pause={LockstepClient.ForcePausedInSession()}");
+                browser.Close(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Note("modwin: plant browser window FAILED: " + ex.GetType().Name + ": " + ex.Message);
+        }
         ThingDef? current = basin.GetPlantDefToGrow();
         ThingDef? plant = DefDatabase<ThingDef>.AllDefsListForReading
             .Where(d => d.plant != null && d != current && d.plant.sowTags != null && d.plant.sowTags.Contains("Hydroponic"))
