@@ -214,6 +214,9 @@ public sealed class Session
         /// <summary>Игрок в сети, но отошёл (v6, T-040): его выбор скорости не учитывается.</summary>
         public bool Idle { get; internal set; }
 
+        /// <summary>v23: занят долгой операцией вне симуляции (карта мира) — часы сессии его не ждут.</summary>
+        public bool Busy { get; internal set; }
+
         /// <summary>Цвет 0xRRGGBB (v5); 0 — не выбран. Сохраняется при переподключении, как имя.</summary>
         public int Color { get; internal set; } = PlayerColors.None;
 
@@ -505,7 +508,7 @@ public sealed class Session
                 int slowest = int.MaxValue;
                 Player? slowestPlayer = null;
                 foreach (Player p in _players)
-                    if (p.Online && p.HasWorld && p.LastTick < slowest) { slowest = p.LastTick; slowestPlayer = p; }
+                    if (p.Online && p.HasWorld && !p.Busy && p.LastTick < slowest) { slowest = p.LastTick; slowestPlayer = p; }
                 if (slowest != int.MaxValue && target > slowest + maxLead)
                 {
                     target = Math.Max(TickUpTo, slowest + maxLead);
@@ -612,6 +615,7 @@ public sealed class Session
             existing.Connection = connection;
             existing.RequestedSpeed = 0;
             existing.Idle = false;
+            existing.Busy = false;
             player = existing;
             _log($"вернулся игрок {player.Id} «{player.Name}» ({connection.Remote})");
         }
@@ -842,6 +846,11 @@ public sealed class Session
                 break;
 
             case PlayerStateMessage state:
+                if (player.Busy != state.Busy)
+                {
+                    player.Busy = state.Busy;
+                    _log($"игрок {player.Id} «{player.Name}» {(state.Busy ? "занят (карта мира), часы его не ждут" : "снова тикает")}");
+                }
                 if (player.Idle != state.Idle)
                 {
                     player.Idle = state.Idle;

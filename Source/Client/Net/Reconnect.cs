@@ -120,9 +120,13 @@ public static class Reconnect
     }
 
     /// <summary>Раз в кадр в загруженной игре.</summary>
+    private static bool _worldProfChecked;
+
     public static void Frame()
     {
         HostedSession.Frame();
+        if (!_worldProfChecked) { _worldProfChecked = true; if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("worldprof=1")) RWMLWC.Client.Sim.WorldFrameProfiler.Arm(); }
+        RWMLWC.Client.Sim.WorldFrameProfiler.Frame();
         JoinMemory.RetryFrame();
         AutoFrame();
         if (_selfTestAt > 0 && Time.realtimeSinceStartup >= _selfTestAt && _selfTestArm is { } a)

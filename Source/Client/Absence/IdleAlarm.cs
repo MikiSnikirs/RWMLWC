@@ -24,6 +24,7 @@ public static class IdleAlarm
     private static float _lastActivity;
     private static Vector3 _lastMouse;
     private static bool _sentIdle;
+    private static bool _sentBusy;
     private static bool _wasInSession;
     private static float? _idleSeconds;
 
@@ -32,6 +33,9 @@ public static class IdleAlarm
     public static string AlarmText { get; private set; } = "";
 
     public static bool IsIdle => _sentIdle;
+
+    /// <summary>Отправлено «занят» в обход кадра (WorldRegenBusy): снять признак отправит следующий кадр.</summary>
+    internal static void MarkBusySent() => _sentBusy = true;
 
     private static float IdleSeconds
     {
@@ -77,14 +81,19 @@ public static class IdleAlarm
         if (inSession && !_wasInSession)
         {
             _sentIdle = false; // новая сессия: сервер считает нас на месте
+            _sentBusy = false;
             _lastActivity = now;
         }
         _wasInSession = inSession;
         if (!inSession) return;
 
         bool idle = now - _lastActivity > IdleSeconds;
-        if (idle != _sentIdle && LockstepClient.TrySend(new PlayerStateMessage { Idle = idle }))
+        bool busy = RWMLWC.Client.Sim.WorldRegenBusy.Busy;
+        if ((idle != _sentIdle || busy != _sentBusy) && LockstepClient.TrySend(new PlayerStateMessage { Idle = idle, Busy = busy }))
+        {
             _sentIdle = idle;
+            _sentBusy = busy;
+        }
     }
 
     /// <summary>Сообщение тревоги от сервера.</summary>
