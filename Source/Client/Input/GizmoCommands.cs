@@ -199,6 +199,7 @@ public static class GizmoCommands
         entry = rebuilt[position];
         // Владелец должен передаваться по сети (вещь или зона этой карты), а кнопка — быть той же.
         bool ownerOk = (entry.owner is Thing thing && thing.Spawned && thing.Map == map) || (entry.owner is Zone zone && zone.Map == map)
+            || (entry.owner is Plan plan && plan.Map == map)
             || (entry.owner is RimWorld.Planet.WorldObject && entry.source == SourceOwn);
         return ownerOk && Signature(entry.gizmo) == Signature(gizmo);
     }

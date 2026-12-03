@@ -400,6 +400,7 @@ public sealed class CommandContext
 {
     private const byte RefThing = 1;
     private const byte RefZone = 2;
+    private const byte RefPlan = 3; // план карты (03.12: «Удалить» у плана, клетки в выделенный план)
     private const int MaxSelection = 256;
 
     public bool godMode;
@@ -454,6 +455,11 @@ public sealed class CommandContext
             reference = (RefZone, zone.ID);
             return true;
         }
+        if (obj is Plan plan && plan.Map == map)
+        {
+            reference = (RefPlan, ValueCodec.PlanId(plan));
+            return true;
+        }
         reference = default;
         return false;
     }
@@ -498,6 +504,7 @@ public sealed class CommandContext
             {
                 RefThing => ValueCodec.FindThing(map, id),
                 RefZone => ValueCodec.FindZone(map, id),
+                RefPlan => ValueCodec.FindPlan(map, id),
                 _ => null,
             };
             if (obj != null)

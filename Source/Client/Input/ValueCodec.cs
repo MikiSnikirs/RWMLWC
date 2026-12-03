@@ -56,6 +56,7 @@ public static class ValueCodec
     private const byte KDesignationManager = 36;
     private const byte KDesignation = 37;
     private const byte KControlGroup = 38;
+    private const byte KPlan = 39; // план карты (1.6+): номер плана — кнопки плана, выделение автора (03.12)
 
     // Чей это фильтр: зоны-склада, вещи с настройками хранения, счёта, политики.
     private const byte OwnerZone = 1;
@@ -151,7 +152,7 @@ public static class ValueCodec
             || type == typeof(string) || type.IsEnum || type == typeof(IntVec3) || type == typeof(Rot4)
             || type == typeof(ColorInt) || type == typeof(IntRange) || type == typeof(FloatRange) || type == typeof(QualityRange)
             || typeof(Def).IsAssignableFrom(type) || typeof(Thing).IsAssignableFrom(type)
-            || typeof(Zone).IsAssignableFrom(type) || typeof(Area).IsAssignableFrom(type)
+            || typeof(Zone).IsAssignableFrom(type) || typeof(Area).IsAssignableFrom(type) || typeof(Plan).IsAssignableFrom(type)
             || typeof(Precept).IsAssignableFrom(type) || typeof(ISlotGroup).IsAssignableFrom(type)
             || type == typeof(Faction) || type == typeof(Ideo);
     }
@@ -225,6 +226,10 @@ public static class ValueCodec
             case Zone zone:
                 w.WriteByte(KZone);
                 w.WriteInt32(zone.ID);
+                break;
+            case Plan plan:
+                w.WriteByte(KPlan);
+                w.WriteInt32(PlanId(plan));
                 break;
             case Area area:
                 w.WriteByte(KArea);
@@ -325,6 +330,8 @@ public static class ValueCodec
             }
             case KZone:
                 return FindZone(map, r.ReadInt32());
+            case KPlan:
+                return FindPlan(map, r.ReadInt32());
             case KArea:
             {
                 int id = r.ReadInt32();
@@ -1020,6 +1027,21 @@ public static class ValueCodec
             {
                 return things[i];
             }
+        }
+        return null;
+    }
+
+    private static readonly AccessTools.FieldRef<Plan, int> planId = AccessTools.FieldRefAccess<Plan, int>("ID");
+
+    public static int PlanId(Plan plan) => planId(plan);
+
+    public static Plan? FindPlan(Map map, int id)
+    {
+        List<Plan>? plans = map.planManager?.AllPlans;
+        if (plans == null) return null;
+        for (int i = 0; i < plans.Count; i++)
+        {
+            if (planId(plans[i]) == id) return plans[i];
         }
         return null;
     }
