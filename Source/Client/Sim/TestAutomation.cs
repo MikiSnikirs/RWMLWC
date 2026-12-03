@@ -73,6 +73,7 @@ public static class TestAutomation
         public int breakWallAt;
         /// <summary>Ключ uiprobe=1: зонд чтения комнат вне тика — только у c1 (имитация рисующего клиента).</summary>
         public bool uiProbe;
+        public string? modWinFilter; // modwindows: только окна, имя/подпись которых содержит это (поиск виновника)
     }
 
     private static Config? activeConfig;
@@ -291,6 +292,12 @@ public static class TestAutomation
                 case "roomdump":
                     RoomStateProbe.On = value == "1";
                     break;
+                case "watchpawn":
+                    PawnMoodWatch.PawnId = int.TryParse(value, out int wp) ? wp : -1;
+                    break;
+                case "modwinfilter":
+                    cfg.modWinFilter = value.Length > 0 ? value : null;
+                    break;
                 case "uiprobe":
                     cfg.uiProbe = value == "1";
                     break;
@@ -414,8 +421,11 @@ public static class TestAutomation
         }
     }
 
+    private static string? ModWinFilter;
+
     public static void OnRunStarted(Config cfg, int startTick, string? hashFile)
     {
+        ModWinFilter = cfg.modWinFilter;
         pendingScenario = cfg.scenario == "none" ? null : cfg.scenario;
         quitWhenDone = cfg.quit;
         automationActive = cfg.quit;
@@ -4497,7 +4507,7 @@ public static class TestAutomation
                 }
             }
         }
-        foreach ((object owner, Type tab, string label) in tabs.Take(220))
+        foreach ((object owner, Type tab, string label) in tabs.Where(x => ModWinFilter == null || (x.tab.FullName + " " + x.label).Contains(ModWinFilter)).Take(220))
         {
             object o = owner;
             Type t = tab;
@@ -4523,7 +4533,8 @@ public static class TestAutomation
             queued++;
         }
         foreach (MainButtonDef button in DefDatabase<MainButtonDef>.AllDefsListForReading
-            .Where(b => b.modContentPack != null && !b.modContentPack.IsOfficialMod && b.tabWindowClass != null).OrderBy(b => b.defName))
+            .Where(b => b.modContentPack != null && !b.modContentPack.IsOfficialMod && b.tabWindowClass != null)
+            .Where(b => ModWinFilter == null || (b.defName + " " + b.tabWindowClass.FullName).Contains(ModWinFilter.Replace("ctor:", ""))).OrderBy(b => b.defName))
         {
             MainButtonDef b = button;
             sessionSteps.Enqueue((at, "modwindows: main", () =>
@@ -4531,6 +4542,12 @@ public static class TestAutomation
                 try
                 {
                     Find.Selector.ClearSelection();
+                    if (ModWinFilter != null && ModWinFilter.StartsWith("ctor:"))
+                    {
+                        object? w = b.TabWindow; // только создать окно (конструктор), не показывать
+                        Note($"modwindows: created {w?.GetType().Name} only");
+                    }
+                    else
                     Find.MainTabsRoot.SetCurrentTab(b, false);
                     Note($"modwindows: main tab {b.defName} ({b.modContentPack?.Name}) tick={Find.TickManager.TicksGame}");
                 }

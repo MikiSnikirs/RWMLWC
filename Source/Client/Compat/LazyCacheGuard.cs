@@ -36,6 +36,9 @@ internal static class LazyCacheGuard
         ("Core40k.Comp_ConversionField", "FieldActive", new[] { "fieldActiveCached", "fieldActiveCheckedTick" }),
         ("Core40k.GameComponent_PersistentQuests", "PlayerTechLevel", new[] { "cachedTechLevel", "techLevelCacheTick" }),
         ("Core40k.Gene_DisabledBy", "Active", new[] { "cachedActive", "cachedTick" }),
+        // WVC: есть ли оборотни в колонии и лидер ли оборотень — статические, заполняются первым прочитавшим (04.12).
+        ("WVC_XenotypesAndGenes.GeneshiftUtility", "AnyShapeshifters", new[] { "anyShapeshiftersInFaction" }),
+        ("WVC_XenotypesAndGenes.GeneshiftUtility", "GetShapeshifterLeader", new[] { "shapeshifterLeader", "lastRecacheTick" }),
     };
 
     internal static readonly Dictionary<MethodBase, FieldInfo[]> FieldsOf = new Dictionary<MethodBase, FieldInfo[]>();
@@ -55,7 +58,7 @@ internal static class LazyCacheGuard
         {
             Type? t = AccessTools.TypeByName(type);
             if (t == null) continue; // мода нет
-            MethodInfo? m = AccessTools.DeclaredPropertyGetter(t, getter) ?? AccessTools.PropertyGetter(t, getter);
+            MethodInfo? m = AccessTools.DeclaredPropertyGetter(t, getter) ?? AccessTools.PropertyGetter(t, getter) ?? AccessTools.DeclaredMethod(t, getter);
             if (m == null || m.IsAbstract)
             {
                 Log.Warning("[RWMLWC] ленивый кэш: нет " + type + "." + getter);
