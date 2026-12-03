@@ -544,6 +544,14 @@ public static class TestAutomation
             sessionSteps.Enqueue((startTick + 700, "modwin: eject", ModWinEject));
             sessionSteps.Enqueue((startTick + 800, "modwin: user bugs 03.12", ModWinUserBugs));
             // F9 у Miki (жалоба 03.12: «нажал F9 — десинк»): вкладка «История», все три страницы.
+            sessionSteps.Enqueue((startTick + 850, "bill: ShouldDoNow from UI", () =>
+            {
+                RecipeDef? rd = DefDatabase<RecipeDef>.AllDefsListForReading.FirstOrDefault(r => r.ProducedThingDef != null);
+                if (rd == null) { Note("bill: no recipe"); return; }
+                Bill_Production b = new Bill_Production(rd) { paused = true }; // «навсегда»: игра в ShouldDoNow снимает паузу
+                bool r = b.ShouldDoNow();
+                Note($"bill: ShouldDoNow from UI = {r}, paused after {b.paused} (expected True)");
+            }));
             sessionSteps.Enqueue((startTick + 900, "history: open graph", () => HistoryTab(0)));
             sessionSteps.Enqueue((startTick + 1000, "history: messages", () => HistoryTab(1)));
             sessionSteps.Enqueue((startTick + 1100, "history: statistics", () => HistoryTab(2)));
