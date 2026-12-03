@@ -1632,7 +1632,18 @@ public static class LockstepClient
     /// </summary>
     private static bool IsLocalPauseWindow(Window w) =>
         w is MainTabWindow_Menu || w is Dialog_Options || w is Dialog_ModSettings || w is Dialog_KeyBindings
-        || w is RWMLWC.Client.SessionView.ModWindow || w.GetType().Name == "Window_Analyzer";
+        || w is RWMLWC.Client.SessionView.ModWindow || LocalPauseModWindows.Contains(w.GetType().FullName ?? "");
+
+    /// <summary>
+    /// Окна модов, которые в одиночной игре ставят паузу, но в сессии ничего не держат: изменения из них уходят
+    /// командами сразу. Dubs Performance Analyzer — только замеры. Nice Plants Menu — выбор растения для зоны
+    /// (SetPlantDefToGrow синхронизируется), жалоба 03.12: «открываю окно посадок — игра на паузе у всех».
+    /// </summary>
+    private static readonly HashSet<string> LocalPauseModWindows = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Analyzer.Window_Analyzer",
+        "NicePlantsMenu.Dialog_PlantBrowser",
+    };
 
     /// <summary>
     /// Как <c>TickManager.ForcePaused</c>, но окна только для себя (<see cref="IsLocalPauseWindow"/>) не считаются:
