@@ -627,8 +627,24 @@ internal static class Patch_UI_MouseCell
     }
 }
 
-[HarmonyLib.HarmonyPatch(typeof(Building_TurretGun), nameof(Building_TurretGun.OrderAttack))]
-internal static class Patch_Building_TurretGun_OrderAttack
+/// <summary>
+/// Ручная цель турели. Перехват — на каждом классе турели, который сам объявляет OrderAttack: турели модов
+/// переопределяют его, не всегда наследуясь от Building_TurretGun (Combat Extended Building_TurretGunCE — от
+/// Building_Turret), и ручная цель такой турели исполнялась только у задавшего (сканер кнопок, коллекция 3848446320:
+/// LOCAL-CHANGE на DMSE_Building_FieldAirDefense). Если переопределение зовёт базовый — второй перехват не мешает:
+/// первый уже отправил команду и вернул false.
+/// </summary>
+[HarmonyLib.HarmonyPatch]
+internal static class Patch_Building_Turret_OrderAttack
 {
-    private static bool Prefix(Building_TurretGun __instance, LocalTargetInfo targ) => VirtualUi.OnTurretOrderAttack(__instance, targ);
+    private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+    {
+        foreach (System.Type t in System.Linq.Enumerable.Append(GenTypes.AllSubclasses(typeof(Building_Turret)), typeof(Building_Turret)))
+        {
+            System.Reflection.MethodInfo? m = HarmonyLib.AccessTools.DeclaredMethod(t, nameof(Building_Turret.OrderAttack), new[] { typeof(LocalTargetInfo) });
+            if (m != null && !m.IsAbstract && m.GetMethodBody() != null) yield return m;
+        }
+    }
+
+    private static bool Prefix(Building_Turret __instance, LocalTargetInfo targ) => VirtualUi.OnTurretOrderAttack(__instance, targ);
 }
