@@ -22,69 +22,150 @@ internal static class SimUi
 }
 
 /// <summary>
-/// Клетки зоны и плана перемешиваются через Rand при первом обращении после изменения (Zone.Cells, Plan.Cells),
-/// а по их порядку носят на склад и сеют. Первым обращается то интерфейс (выделенный огород), то симуляция, то код
-/// мода в тике (Smart Farming пересчитывает новую зону — сканер кнопок, коллекция 3848446320: у одного игрока клетки
-/// перемешались в тике и сдвинули общий Rand, у другого — нет; расхождение карты повторялось на тике ~65300).
-/// В сессии перемешивание не зависит ни от момента, ни от прежнего порядка: клетки упорядочиваются по координатам и
-/// перемешиваются своим генератором с зерном из номера зоны и числа клеток — общий Rand не тратится, порядок у всех
-/// игроков одинаков, где бы ни случилось первое чтение.
+/// Порядок клеток зоны и плана (по нему носят на склад, сеют, выбирают клетку склада). Игра перемешивает клетки через
+/// Rand при первом чтении Zone.Cells/Plan.Cells после изменения — перемешивание меняет сам список на месте, а
+/// SlotGroup.CellsList (Zone_Stockpile.AllSlotCellsList) и моды читают список напрямую. Первое чтение у игроков в разные
+/// моменты (интерфейс выделенной зоны, моды в тике — Smart Farming), и порядок расходился: сканер кнопок (Smart Farming,
+/// общий Rand), сценарий tabs с форком Pick Up And Haul (клетка склада 119,115 у одного, 117,112 у другого).
+/// Здесь клетки всегда хранятся упорядоченными по ключу — псевдослучайной перестановке из номера зоны и координат
+/// (разброс как у перемешивания): при добавлении клетка сразу ставится на место, удаление порядок не портит, при
+/// загрузке список упорядочивается; чтение Cells ничего не меняет и Rand не берёт. Порядок одинаков у всех игроков
+/// при любом месте и моменте чтения и не зависит от истории изменений.
 /// </summary>
-internal static class StableCellShuffle
+internal static class StableCellOrder
 {
-    private static readonly System.Comparison<IntVec3> ByCoord = (a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x);
-
-    internal static void Shuffle(List<IntVec3> cells, int id, int salt)
+    private static uint Key(int id, IntVec3 c)
     {
-        cells.Sort(ByCoord);
-        Rand.PushState(Gen.HashCombineInt(Gen.HashCombineInt(id, cells.Count), salt));
-        try { cells.Shuffle(); }
-        finally { Rand.PopState(); }
+        uint h = 2166136261u;
+        h = (h ^ (uint)id) * 16777619u;
+        h = (h ^ (uint)c.x) * 16777619u;
+        h = (h ^ (uint)c.z) * 16777619u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        return h;
+    }
+
+    private static int Compare(int id, IntVec3 a, IntVec3 b)
+    {
+        uint ka = Key(id, a), kb = Key(id, b);
+        if (ka != kb) return ka.CompareTo(kb);
+        return a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x);
+    }
+
+    internal static void SortAll(List<IntVec3> cells, int id) => cells.Sort((a, b) => Compare(id, a, b));
+
+    /// <summary>Клетку, добавленную игрой в конец, поставить на её место (список до неё упорядочен).</summary>
+    internal static void PlaceLast(List<IntVec3> cells, int id, IntVec3 c)
+    {
+        int n = cells.Count;
+        if (n < 2 || cells[n - 1] != c) return;
+        cells.RemoveAt(n - 1);
+        int lo = 0, hi = n - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (Compare(id, cells[mid], c) < 0) lo = mid + 1; else hi = mid;
+        }
+        cells.Insert(lo, c);
     }
 }
 
 [HarmonyPatch(typeof(Zone), nameof(Zone.Cells), MethodType.Getter)]
-internal static class Patch_Zone_Cells_StableShuffle
+internal static class Patch_Zone_Cells_StableOrder
 {
-    private static readonly AccessTools.FieldRef<Zone, bool> shuffled = AccessTools.FieldRefAccess<Zone, bool>("cellsShuffled");
+    internal static readonly AccessTools.FieldRef<Zone, bool> Shuffled = AccessTools.FieldRefAccess<Zone, bool>("cellsShuffled");
 
     private static bool Prefix(Zone __instance, ref List<IntVec3> __result)
     {
-        if (!PerMapSim.Enabled)
+        // Порядок поддерживается при изменениях и загрузке; на случай записи в список мимо AddCell — упорядочить.
+        if (!Shuffled(__instance))
         {
-            return true;
-        }
-        if (!shuffled(__instance))
-        {
-            StableCellShuffle.Shuffle(__instance.cells, __instance.ID, 0x5A0E);
-            shuffled(__instance) = true;
+            StableCellOrder.SortAll(__instance.cells, __instance.ID);
+            Shuffled(__instance) = true;
         }
         __result = __instance.cells;
         return false;
     }
 }
 
-/// <summary>То же для планов (Plan.Cells).</summary>
-[HarmonyPatch(typeof(Plan), nameof(Plan.Cells), MethodType.Getter)]
-internal static class Patch_Plan_Cells_StableShuffle
+[HarmonyPatch(typeof(Zone), nameof(Zone.AddCell))]
+internal static class Patch_Zone_AddCell_StableOrder
 {
-    private static readonly AccessTools.FieldRef<Plan, List<IntVec3>> cells = AccessTools.FieldRefAccess<Plan, List<IntVec3>>("cells");
-    private static readonly AccessTools.FieldRef<Plan, bool>? shuffled = AccessTools.FieldRefAccess<Plan, bool>("cellsShuffled");
-    private static readonly AccessTools.FieldRef<Plan, int> id = AccessTools.FieldRefAccess<Plan, int>("ID");
+    private static void Postfix(Zone __instance, IntVec3 c)
+    {
+        if (!Patch_Zone_Cells_StableOrder.Shuffled(__instance) && __instance.cells.Count > 1 && __instance.cells.Count - 1 > 0)
+        {
+            // до добавления список был упорядочен (иначе — упорядочить целиком)
+            StableCellOrder.PlaceLast(__instance.cells, __instance.ID, c);
+        }
+        Patch_Zone_Cells_StableOrder.Shuffled(__instance) = true;
+    }
+}
 
+[HarmonyPatch(typeof(Zone), nameof(Zone.RemoveCell))]
+internal static class Patch_Zone_RemoveCell_StableOrder
+{
+    private static void Postfix(Zone __instance) => Patch_Zone_Cells_StableOrder.Shuffled(__instance) = true;
+}
+
+[HarmonyPatch(typeof(Zone), nameof(Zone.ExposeData))]
+internal static class Patch_Zone_ExposeData_StableOrder
+{
+    private static void Postfix(Zone __instance)
+    {
+        if (Scribe.mode != LoadSaveMode.PostLoadInit || __instance.cells == null) return;
+        StableCellOrder.SortAll(__instance.cells, __instance.ID);
+        Patch_Zone_Cells_StableOrder.Shuffled(__instance) = true;
+    }
+}
+
+/// <summary>То же для планов (Plan).</summary>
+internal static class PlanCells
+{
+    internal static readonly AccessTools.FieldRef<Plan, List<IntVec3>> Cells = AccessTools.FieldRefAccess<Plan, List<IntVec3>>("cells");
+    internal static readonly AccessTools.FieldRef<Plan, bool> Shuffled = AccessTools.FieldRefAccess<Plan, bool>("cellsShuffled");
+    internal static readonly AccessTools.FieldRef<Plan, int> Id = AccessTools.FieldRefAccess<Plan, int>("ID");
+}
+
+[HarmonyPatch(typeof(Plan), nameof(Plan.Cells), MethodType.Getter)]
+internal static class Patch_Plan_Cells_StableOrder
+{
     private static bool Prefix(Plan __instance, ref List<IntVec3> __result)
     {
-        if (!PerMapSim.Enabled || shuffled == null)
+        List<IntVec3> cells = PlanCells.Cells(__instance);
+        if (!PlanCells.Shuffled(__instance))
         {
-            return true;
+            StableCellOrder.SortAll(cells, PlanCells.Id(__instance));
+            PlanCells.Shuffled(__instance) = true;
         }
-        if (!shuffled(__instance))
-        {
-            StableCellShuffle.Shuffle(cells(__instance), id(__instance), 0x91A7);
-            shuffled(__instance) = true;
-        }
-        __result = cells(__instance);
+        __result = cells;
         return false;
+    }
+}
+
+[HarmonyPatch(typeof(Plan), nameof(Plan.AddCell))]
+internal static class Patch_Plan_AddCell_StableOrder
+{
+    private static void Postfix(Plan __instance, IntVec3 c)
+    {
+        StableCellOrder.PlaceLast(PlanCells.Cells(__instance), PlanCells.Id(__instance), c);
+        PlanCells.Shuffled(__instance) = true;
+    }
+}
+
+[HarmonyPatch(typeof(Plan), nameof(Plan.RemoveCell))]
+internal static class Patch_Plan_RemoveCell_StableOrder
+{
+    private static void Postfix(Plan __instance) => PlanCells.Shuffled(__instance) = true;
+}
+
+[HarmonyPatch(typeof(Plan), nameof(Plan.ExposeData))]
+internal static class Patch_Plan_ExposeData_StableOrder
+{
+    private static void Postfix(Plan __instance)
+    {
+        if (Scribe.mode != LoadSaveMode.PostLoadInit || PlanCells.Cells(__instance) == null) return;
+        StableCellOrder.SortAll(PlanCells.Cells(__instance), PlanCells.Id(__instance));
+        PlanCells.Shuffled(__instance) = true;
     }
 }
 
