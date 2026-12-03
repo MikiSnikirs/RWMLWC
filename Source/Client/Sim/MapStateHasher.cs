@@ -282,11 +282,23 @@ public static class MapStateHasher
                     {
                     }
                     sb.Append(";memories=").Append(string.Join(",", thoughts.Select(t => t.def.defName + ":" + t.MoodOffset().ToString("R", inv))));
+                    try
+                    {
+                        // Ситуативные мысли из кэша (без пересчёта) — для поиска причины разного настроения.
+                        List<RimWorld.Thought_Situational> cached = situationalCache(p.needs.mood.thoughts.situational);
+                        sb.Append(";situational=").Append(string.Join(",", cached.Where(t => t.Active).Select(t => t.def.defName + ":" + t.MoodOffset().ToString("R", inv))));
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
             }
             sb.AppendLine();
         }
     }
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<RimWorld.SituationalThoughtHandler, List<RimWorld.Thought_Situational>> situationalCache =
+        HarmonyLib.AccessTools.FieldRefAccess<RimWorld.SituationalThoughtHandler, List<RimWorld.Thought_Situational>>("cachedThoughts");
 
     public static void DumpThings(Map map, System.Text.StringBuilder sb)
     {
