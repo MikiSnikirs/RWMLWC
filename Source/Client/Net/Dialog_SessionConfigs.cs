@@ -56,7 +56,7 @@ public class Dialog_SessionConfigs : RWMLWC.Client.SessionView.ModWindow
         // Те же файлы уже записывали и перезапускались, а они снова другие: мод сам переписывает настройки при запуске.
         string key = Key(files);
         _again = JoinMemory.ConfigsApplied == key;
-        TestAutomation.Note($"modconfig: server reports {files.Count} different settings files{(_again ? " (again after applying)" : "")}");
+        TestAutomation.Note($"modconfig: server reports {files.Count} different settings files{(_again ? " (again after applying)" : "")}: {string.Join(", ", files.Select(f => f.name))}");
     }
 
     // Ключ набора файлов: стабильный между запусками игры (string.GetHashCode в .NET каждый запуск другой).
