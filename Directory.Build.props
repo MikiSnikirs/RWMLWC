@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.0.7</Version>
+    <Version>0.0.8</Version>
 
     <!-- Папка установленной RimWorld 1.7. Задаётся переменной окружения RIMWORLD_DIR. -->
     <RimWorldDir Condition="'$(RimWorldDir)' == ''">$(RIMWORLD_DIR)</RimWorldDir>

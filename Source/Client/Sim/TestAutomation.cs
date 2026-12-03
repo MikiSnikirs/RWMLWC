@@ -542,6 +542,7 @@ public static class TestAutomation
             // T-054: нажатие внутри окна мода (Nice Plants Menu) только у автора, после первой общей перезагрузки.
             sessionSteps.Enqueue((startTick + 600, "modwin: plant browser", ModWinPlantBrowser));
             sessionSteps.Enqueue((startTick + 700, "modwin: eject", ModWinEject));
+            sessionSteps.Enqueue((startTick + 800, "modwin: user bugs 03.12", ModWinUserBugs));
         }
         if (cfg.issuer && cfg.scenario == "modweapons")
         {
@@ -3700,6 +3701,52 @@ public static class TestAutomation
     }
 
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>
+    private static int userBugsPawnId = -1;
+
+    // Жалобы 03.12: порог пси-фокуса через поле Multiplayer (как панель VPE), «лечиться самому» кнопкой RimHUD,
+    // карточка «i» без общей паузы.
+    private static void ModWinUserBugs()
+    {
+        Pawn? p = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
+        if (p == null) { Note("userbugs: no colonist"); return; }
+        userBugsPawnId = p.thingIDNumber;
+        try
+        {
+            if (HarmonyLib.AccessTools.Field("Multiplayer.Client.SyncFields:SyncPsychicEntropyTargetFocus")?.GetValue(null) is Multiplayer.API.ISyncField focus && p.psychicEntropy != null)
+            {
+                long before = LockstepClient.CommandsSent;
+                Multiplayer.API.MP.WatchBegin();
+                focus.Watch(p);
+                p.psychicEntropy.SetPsyfocusTarget(0.35f);
+                Multiplayer.API.MP.WatchEnd();
+                Note($"userbugs: psyfocus sent={LockstepClient.CommandsSent - before}, local {p.psychicEntropy.TargetPsyfocus:F2}");
+            }
+            else Note("userbugs: no psyfocus sync field");
+        }
+        catch (Exception ex) { Note("userbugs: psyfocus FAILED: " + ex.GetType().Name + ": " + ex.Message); }
+        try
+        {
+            System.Reflection.MethodInfo? selfTend = HarmonyLib.AccessTools.Method("RimHUD.Integration.Multiplayer.Mod_Multiplayer:SetSelfTend");
+            if (selfTend != null)
+            {
+                long before = LockstepClient.CommandsSent;
+                bool was = p.playerSettings.selfTend;
+                selfTend.Invoke(null, new object[] { p, !was });
+                Note($"userbugs: rimhud selftend {was} -> {!was} sent={LockstepClient.CommandsSent - before}, local {p.playerSettings.selfTend}, registered {RWMLWC.Client.Compat.RimHudSync.Registered}");
+            }
+            else Note("userbugs: RimHUD not loaded");
+        }
+        catch (Exception ex) { Note("userbugs: rimhud FAILED: " + ex.GetType().Name + ": " + ex.Message); }
+        try
+        {
+            Dialog_InfoCard card = new Dialog_InfoCard(p);
+            Find.WindowStack.Add(card);
+            Note($"userbugs: info card open, forcePause={card.forcePause}, session pause={LockstepClient.ForcePausedInSession()}");
+            card.Close(false);
+        }
+        catch (Exception ex) { Note("userbugs: info card FAILED: " + ex.GetType().Name + ": " + ex.Message); }
+    }
+
     private static void ModWinPlantBrowser()
     {
         Map map = Find.Maps[0];
@@ -5226,6 +5273,8 @@ public static class TestAutomation
             string ejected = string.Join(",", Find.Maps[0].listerThings.AllThings.Where(t => item != null && t.def == item.def && t != item && t.IsForbidden(Faction.OfPlayer))
                 .OrderBy(t => t.thingIDNumber).Select(t => t.thingIDNumber + "x" + t.stackCount));
             Note($"summary: modwin item {modWinItemId} x{item?.stackCount ?? -1}, forbidden same-def stacks [{ejected}]");
+            Pawn? ub = Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(x => x.thingIDNumber).FirstOrDefault();
+            Note($"summary: userbugs pawn {ub?.thingIDNumber} psyfocus {ub?.psychicEntropy?.TargetPsyfocus:F2} selftend {ub?.playerSettings?.selfTend}");
         }
         foreach (Map map in Find.Maps)
         {

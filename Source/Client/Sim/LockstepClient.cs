@@ -1425,6 +1425,7 @@ public static class LockstepClient
         TestAutomation.Note($"lockstep: snapshot loaded, tick {tickManager.TicksGame}, serverTick={tickUpTo}, perMapSim={PerMapSim.Enabled}");
         CmdHashReset();
         SaveLoadCheck.After(tickManager.TicksGame);
+        LocalLetterDismiss.AfterSnapshotLoad();
         RWMLWC.Client.SessionView.BugReport.SendDeferred(); // отчёт о расхождении — после перезагрузки, не вместо снимка
         // Скорость — та, что была в мире на момент снимка; на паузе остаёмся на паузе, пока кто-то её не снимет.
         // Но паузу, которую держало окно (принудительная пауза: «Разделить караван», торговля…), загрузка не
@@ -1632,6 +1633,7 @@ public static class LockstepClient
     /// </summary>
     private static bool IsLocalPauseWindow(Window w) =>
         w is MainTabWindow_Menu || w is Dialog_Options || w is Dialog_ModSettings || w is Dialog_KeyBindings
+        || w is Dialog_InfoCard // карточка «i»: только просмотр (жалоба 03.12 «менюшка информации предмета ставит паузу»)
         || w is RWMLWC.Client.SessionView.ModWindow || LocalPauseModWindows.Contains(w.GetType().FullName ?? "");
 
     /// <summary>

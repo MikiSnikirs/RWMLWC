@@ -320,6 +320,9 @@ public static class MapStateHasher
     // У двери 1×1 поворот ставит отрисовка (Building_Door.DoorPreDraw), то есть он меняется в тот кадр,
     // когда дверь впервые попала в камеру игрока. На симуляцию он не влияет (стены вокруг двери
     // проверяются только у больших дверей), поэтому в хеш идёт 0. Найдено агентом B (TST-018 с камерой).
+    private static bool IsSmallDoor(BuildableDef? def) =>
+        def is ThingDef td && td.size == IntVec2.One && td.thingClass != null && typeof(RimWorld.Building_Door).IsAssignableFrom(td.thingClass);
+
     internal static int StableRotation(Thing t)
     {
         if (t.def.randomizeRotationOnSpawn)
@@ -327,6 +330,13 @@ public static class MapStateHasher
             return 0;
         }
         if (t is RimWorld.Building_Door && t.def.size == IntVec2.One)
+        {
+            return 0;
+        }
+        // Чертёж двери 1×1 тоже ставит себе поворот при отрисовке (Blueprint_Door.DrawAt), каркас его наследует.
+        // Расхождения 03.12 (игра пользователя с Miki): «различаются things» на Blueprint_Door, после общего снимка
+        // повторялись каждые 600 тиков — у того, кто видел чертёж, поворот менялся.
+        if ((t is RimWorld.Blueprint || t is RimWorld.Frame) && IsSmallDoor(t.def.entityDefToBuild))
         {
             return 0;
         }

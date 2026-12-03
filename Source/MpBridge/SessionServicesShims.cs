@@ -564,14 +564,18 @@ namespace Multiplayer.Client
         public static void FieldWatchPostfix() => global::Multiplayer.Common.MultiplayerAPIBridge.Instance.WatchEnd();
     }
 
-    /// <summary>Поля Multiplayer, которые берёт Compatibility (VPE: ползунки пси-фокуса на своей панели).</summary>
+    /// <summary>
+    /// Поля Multiplayer, которые берёт Compatibility (VPE: ползунки пси-фокуса на своей панели). Как в Multiplayer —
+    /// путь от пешки: Compatibility наблюдает их с целью Pawn (Watch(pawn)). С целью-трекером команда падала
+    /// («поле limitEntropyAmount … не поле объекта Pawn»), порог пси-фокуса оставался только у себя — жалоба 03.12.
+    /// </summary>
     public static class SyncFields
     {
         public static readonly global::Multiplayer.API.ISyncField SyncPsychicEntropyLimit =
-            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(RimWorld.Pawn_PsychicEntropyTracker), "limitEntropyAmount");
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(Verse.Pawn), "psychicEntropy/limitEntropyAmount");
 
         public static readonly global::Multiplayer.API.ISyncField SyncPsychicEntropyTargetFocus =
-            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(RimWorld.Pawn_PsychicEntropyTracker), "targetPsyfocus");
+            global::Multiplayer.Common.MultiplayerAPIBridge.Instance.RegisterSyncField(typeof(Verse.Pawn), "psychicEntropy/targetPsyfocus");
     }
 
     /// <summary>

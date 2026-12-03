@@ -30,7 +30,8 @@ public static class ProtocolInfo
     /// 17 — клетка летящей пешки (PawnFlyer) считается в тике, а не при отрисовке (0.0.4);
     /// 18 — перенос температуры комнат и порядок комнат не срабатывают на вложенных вызовах перестройки регионов (0.0.5);
     /// 19 — команда «раздать мой мир» (редактор пешек), игровые изменения 0.0.6;
-    public const int ProtocolVersion = 19;
+    /// 20 — синхронные методы RimHUD и путь полей пси-фокуса Multiplayer (номера и ключи команд Multiplayer API), 0.0.8;
+    public const int ProtocolVersion = 20;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";
