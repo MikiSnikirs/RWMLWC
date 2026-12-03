@@ -26,6 +26,11 @@ public static class BugReport
     /// <summary>Собрать, сохранить у себя и отправить на сервер. Возвращает путь локальной копии.</summary>
     private static byte[]? deferred;
 
+    // Запись повтора этого расхождения: кладётся в отчёт, который уходит другому игроку (просьба 03.12 — у Miki записи
+    // есть, но остаются у него; с обеими записями повтор сравнивается сразу с хешами другого, -Compare).
+    private static (string path, System.Threading.Tasks.Task? task)? deferredReplay;
+    private const long MaxReplayBytes = 40L * 1024 * 1024;
+
     // v14: отчёты других игроков, которые переслал сервер (в куске Tick — номер игрока).
     private static readonly Dictionary<(int from, int id), byte[]?[]> forwarded = new();
 
@@ -59,6 +64,7 @@ public static class BugReport
         byte[]? zip = deferred;
         deferred = null;
         if (zip == null) return;
+        zip = WithReplay(zip);
         bool sent = Send(zip);
         TestAutomation.Note($"bugreport: deferred {zip.Length} bytes, sent={sent}");
     }
@@ -75,6 +81,7 @@ public static class BugReport
         if (deferSend)
         {
             deferred = zip;
+            deferredReplay = RWMLWC.Client.Sim.ReplayRecorder.LastSavedPath is { } rp ? (rp, RWMLWC.Client.Sim.ReplayRecorder.LastSaveTask) : null;
             Log.Message($"[RWMLWC] отчёт об ошибке: {zip.Length} байт, сохранён {local}, отправка — после перезагрузки");
             TestAutomation.Note($"bugreport: {zip.Length} bytes, local {local}, send deferred");
             return local;
@@ -83,6 +90,36 @@ public static class BugReport
         Log.Message($"[RWMLWC] отчёт об ошибке: {zip.Length} байт, сохранён {local}, на сервер {(sent ? "отправлен" : "не отправлен (нет связи)")}");
         TestAutomation.Note($"bugreport: {zip.Length} bytes, local {local}, sent={sent}");
         return local;
+    }
+
+    private static byte[] WithReplay(byte[] zip)
+    {
+        var replay = deferredReplay;
+        deferredReplay = null;
+        if (replay == null) return zip;
+        try
+        {
+            replay.Value.task?.Wait(5000); // запись сжимается в фоне; к концу общей перезагрузки обычно готова
+            FileInfo fi = new FileInfo(replay.Value.path);
+            if (!fi.Exists || fi.Length > MaxReplayBytes)
+            {
+                TestAutomation.Note($"bugreport: replay not attached ({(fi.Exists ? fi.Length + " bytes" : "no file")})");
+                return zip;
+            }
+            using MemoryStream ms = new MemoryStream();
+            ms.Write(zip, 0, zip.Length);
+            using (ZipArchive za = new ZipArchive(ms, ZipArchiveMode.Update, true))
+            {
+                za.CreateEntryFromFile(fi.FullName, fi.Name, CompressionLevel.NoCompression); // запись уже сжата
+            }
+            TestAutomation.Note($"bugreport: replay {fi.Name} attached, {fi.Length} bytes");
+            return ms.ToArray();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] запись повтора к отчёту не приложена: " + ex.Message);
+            return zip;
+        }
     }
 
     private static bool Send(byte[] zip)
