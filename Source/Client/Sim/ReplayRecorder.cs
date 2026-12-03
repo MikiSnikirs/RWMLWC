@@ -19,7 +19,9 @@ namespace RWMLWC.Client.Sim;
 internal static class ReplayRecorder
 {
     private const int MaxMessages = 2_000_000;
-    private const int KeepFiles = 5;
+    // 5 не хватало: при частых расхождениях (раз в минуту, 03.12) запись первого расхождения перезаписывалась
+    // раньше, чем её разбирали. Файл ~5 МБ — 20 файлов ~100 МБ.
+    private const int KeepFiles = 20;
 
     private static ReplayFile? current;
     private static byte[]? baseRaw;

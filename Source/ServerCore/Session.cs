@@ -756,6 +756,12 @@ public sealed class Session
                     OrderWorldSnapshot(player, c.ClientSeq, "просьба игрока " + player.Id);
                     break;
                 }
+                if (c.Kind == ProtocolIds.ShareWorldKind)
+                {
+                    // v19: игрок изменил мир вне симуляции (редактор пешек) — все берут его мир.
+                    if (player.HasWorld) OrderWorldSnapshot(null, 0, $"игрок {player.Id} раздаёт свой мир (правка вне симуляции)", new HashSet<int> { player.Id });
+                    break;
+                }
                 Broadcast(new CommandOrderedMessage
                 {
                     Seq = _nextSeq++,

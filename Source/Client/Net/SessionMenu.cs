@@ -126,6 +126,38 @@ internal static class SteamInvite
         if (SteamNet.Available) SteamFriends.ClearRichPresence();
     }
 
+    /// <summary>
+    /// Пригласить друга из самой игры (SteamFriends.InviteUserToGame), без оверлея Steam: оверлей бывает недоступен
+    /// (другой движок отрисовки, оверлей выключен), и хост не мог отправить приглашение, хотя подключение по SteamID
+    /// работало. Друг получает приглашение в чате Steam; принятие приходит в его игру тем же путём, что «Присоединиться».
+    /// </summary>
+    internal static bool Invite(CSteamID friend)
+    {
+        if (!SteamNet.Available) return false;
+        AdvertiseHost();
+        bool ok = SteamFriends.InviteUserToGame(friend, Prefix + " " + SteamNet.MySteamId);
+        Log.Message("[RWMLWC] приглашение Steam отправлено: " + (ok ? "да" : "нет"));
+        return ok;
+    }
+
+    /// <summary>Друзья Steam в сети: сначала играющие в RimWorld, затем по имени.</summary>
+    internal static List<(CSteamID id, string name, bool inRimWorld)> OnlineFriends()
+    {
+        var result = new List<(CSteamID, string, bool)>();
+        if (!SteamNet.Available) return result;
+        AppId_t app = SteamUtils.GetAppID();
+        int n = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+        for (int i = 0; i < n; i++)
+        {
+            CSteamID id = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+            if (SteamFriends.GetFriendPersonaState(id) == EPersonaState.k_EPersonaStateOffline) continue;
+            bool rim = SteamFriends.GetFriendGamePlayed(id, out FriendGameInfo_t game) && game.m_gameID.AppID() == app;
+            result.Add((id, SteamFriends.GetFriendPersonaName(id), rim));
+        }
+        result.Sort((a, b) => a.Item3 != b.Item3 ? (a.Item3 ? -1 : 1) : string.Compare(a.Item2, b.Item2, StringComparison.CurrentCultureIgnoreCase));
+        return result;
+    }
+
     private static void OnJoinRequested(GameRichPresenceJoinRequested_t e)
     {
         ulong host = Parse(e.m_rgchConnect);
