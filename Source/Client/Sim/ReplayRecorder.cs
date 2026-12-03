@@ -28,6 +28,10 @@ internal static class ReplayRecorder
     private static byte[]? lastPermissions, lastPlayers;
     private static bool saved;
 
+    /// <summary>Последний сохранённый отрезок и его фоновая запись (для отчёта о расхождении — запись уходит другому игроку).</summary>
+    public static string? LastSavedPath { get; private set; }
+    public static System.Threading.Tasks.Task? LastSaveTask { get; private set; }
+
     public static string Dir => Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", "replays");
 
     /// <summary>Начать отрезок: основа загружена, состояние клиента — как в этот момент.</summary>
@@ -83,7 +87,8 @@ internal static class ReplayRecorder
         };
         Directory.CreateDirectory(Dir);
         string path = Path.Combine(Dir, $"replay-{DateTime.UtcNow:yyyyMMdd-HHmmss}-p{f.PlayerId}-t{f.BaseTick}.rwr");
-        Task.Run(() =>
+        LastSavedPath = path;
+        LastSaveTask = Task.Run(() =>
         {
             try
             {
