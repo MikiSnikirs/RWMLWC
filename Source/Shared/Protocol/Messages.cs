@@ -953,9 +953,19 @@ public sealed class PlayerStateMessage : Message
 
     public bool Idle;
 
-    public override void Write(PacketWriter w) => w.WriteBool(Idle);
+    /// <summary>
+    /// v23: игрок занят своей долгой операцией вне симуляции (перестройка слоёв карты мира): тикать не может, часы его
+    /// не ждут — потом он догоняет. Жалоба 03.12: «открыл карту мира — у второго игрока пауза».
+    /// </summary>
+    public bool Busy;
 
-    internal static PlayerStateMessage Read(ref PacketReader r) => new() { Idle = r.ReadBool() };
+    public override void Write(PacketWriter w)
+    {
+        w.WriteBool(Idle);
+        w.WriteBool(Busy);
+    }
+
+    internal static PlayerStateMessage Read(ref PacketReader r) => new() { Idle = r.ReadBool(), Busy = r.ReadBool() };
 }
 
 /// <summary>

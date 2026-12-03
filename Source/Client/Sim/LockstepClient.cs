@@ -1657,6 +1657,13 @@ public static class LockstepClient
     {
         "Analyzer.Window_Analyzer",
         "NicePlantsMenu.Dialog_PlantBrowser",
+        // 03.12, частые паузы у всех по журналам: окно «исследование завершено» (только показ), сохранение и загрузка
+        // (сохраняется текущее состояние, загрузка другого сейва закрывает сессию), настройка заказа (поля уходят
+        // командами — FieldWatch, Dialog_BillConfig.DoWindowContents).
+        "TriumphantResearch.Window_ResearchComplete",
+        "RimWorld.Dialog_SaveFileList_Save",
+        "RimWorld.Dialog_SaveFileList_Load",
+        "RimWorld.Dialog_BillConfig",
     };
 
     /// <summary>
@@ -1764,6 +1771,13 @@ public static class LockstepClient
             return;
         }
         sentSpeed = speed;
+        if (speed == 0)
+        {
+            // Кто просит паузу у всех (жалоба 03.12 «открыл карту мира — у второго пауза»): вызвавшие методы.
+            System.Diagnostics.StackTrace st = new System.Diagnostics.StackTrace(1, false);
+            string by = string.Join(" < ", Enumerable.Range(0, Math.Min(4, st.FrameCount)).Select(i => st.GetFrame(i)?.GetMethod()).Where(m => m != null).Select(m => m!.DeclaringType?.Name + "." + m.Name));
+            TestAutomation.Note($"speed: pause requested (chosen={chosen}) by {by}");
+        }
         connection.Send(new SpeedRequestMessage { Speed = (byte)speed, Explicit = chosen });
     }
 

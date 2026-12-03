@@ -33,7 +33,8 @@ public static class ProtocolInfo
     /// 20 — синхронные методы RimHUD и путь полей пси-фокуса Multiplayer (номера и ключи команд Multiplayer API), 0.0.8;
     /// 21 — настройки YART сверяются частично (ModConfigSync.PartialSettings), перенос вещей и пауза заказов, 0.0.10;
     /// 22 — синхронные методы Combat Extended (модуль мультиплеера CE через наш API), 0.0.11;
-    public const int ProtocolVersion = 22;
+    /// 23 — PlayerState.Busy: игрок занят перестройкой карты мира, часы его не ждут, 0.0.13;
+    public const int ProtocolVersion = 23;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";
