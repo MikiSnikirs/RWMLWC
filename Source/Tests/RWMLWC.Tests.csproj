@@ -6,6 +6,13 @@
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
+
+  <!-- Тест-хост запускается через dotnet.exe (testhost.dll), а не testhost.exe: у каждой рабочей копии свой путь
+       к testhost.exe, и брандмауэр Windows спрашивал разрешение заново для каждой (тесты слушают QUIC). Раннер берёт
+       testhost.exe, если тот лежит рядом с тестами, иначе — dotnet.exe; поэтому после сборки файл удаляется. -->
+  <Target Name="RemoveTestHostExe" AfterTargets="Build">
+    <Delete Files="$(OutDir)testhost.exe" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
