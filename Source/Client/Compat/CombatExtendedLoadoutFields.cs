@@ -49,7 +49,7 @@ internal static class CombatExtendedLoadoutFields
         }
     }
 
-    private static void Prefix(object __instance)
+    internal static void Prefix(object __instance)
     {
         MpSync.WatchBegin();
         object? loadout = current!.GetValue(__instance);
@@ -57,5 +57,5 @@ internal static class CombatExtendedLoadoutFields
         foreach (ApiField f in fields) MpSync.Watch(f, loadout, null);
     }
 
-    private static void Postfix() => MpSync.WatchEnd();
+    internal static void Postfix() => MpSync.WatchEnd();
 }

@@ -773,6 +773,7 @@ public static class TestAutomation
             if (cfg.issuer)
             {
                 sessionSteps.Enqueue((startTick + 300, "celoadout: set", CeLoadoutSet));
+                sessionSteps.Enqueue((startTick + 400, "celoadout: fields", CeLoadoutFields));
             }
             sessionSteps.Enqueue((startTick + (cfg.issuer ? 900 : 950), "celoadout: check", CeLoadoutCheck));
         }
@@ -5372,8 +5373,36 @@ public static class TestAutomation
         Note($"celoadout: set pawn {pawn.thingIDNumber} to '{pick}' (was '{current}') at tick {Find.TickManager.TicksGame}");
     }
 
+    /// <summary>Галочки окна комплектов (Compat/CombatExtendedLoadoutFields): как при щелчке в DrawExtraOptions.</summary>
+    private static void CeLoadoutFields()
+    {
+        Type? dialogType = HarmonyLib.AccessTools.TypeByName("CombatExtended.Dialog_ManageLoadouts");
+        Type? manager = HarmonyLib.AccessTools.TypeByName("CombatExtended.LoadoutManager");
+        object? l = manager == null ? null : HarmonyLib.AccessTools.Method(manager, "GetLoadoutById").Invoke(null, new object[] { 7777 });
+        if (dialogType == null || l == null)
+        {
+            Note("celoadout: fields — no dialog type or loadout 7777");
+            return;
+        }
+        object dialog = Activator.CreateInstance(dialogType, l)!;
+        RWMLWC.Client.Compat.CombatExtendedLoadoutFields.Prefix(dialog);
+        HarmonyLib.Traverse t = HarmonyLib.Traverse.Create(l);
+        t.Field("dropUndefined").SetValue(false);
+        t.Field("adHoc").SetValue(true);
+        t.Field("adHocMags").SetValue(9);
+        RWMLWC.Client.Compat.CombatExtendedLoadoutFields.Postfix();
+        Note($"celoadout: fields toggled at tick {Find.TickManager.TicksGame}, local now drop={t.Field("dropUndefined").GetValue()} adHoc={t.Field("adHoc").GetValue()} (до команды — откат)");
+    }
+
     private static void CeLoadoutCheck()
     {
+        Type? mgr = HarmonyLib.AccessTools.TypeByName("CombatExtended.LoadoutManager");
+        object? test = mgr == null ? null : HarmonyLib.AccessTools.Method(mgr, "GetLoadoutById").Invoke(null, new object[] { 7777 });
+        if (test != null)
+        {
+            HarmonyLib.Traverse tt = HarmonyLib.Traverse.Create(test);
+            Note($"celoadout: fields check loadout 7777 drop={tt.Field("dropUndefined").GetValue()} adHoc={tt.Field("adHoc").GetValue()} mags={tt.Field("adHocMags").GetValue()}");
+        }
         Pawn? pawn = CeLoadoutPawn();
         object? current = pawn == null ? null : HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("CombatExtended.Utility_Loadouts"), "GetLoadout")?.Invoke(null, new object[] { pawn });
         int id = current == null ? -1 : (int)HarmonyLib.AccessTools.Property(current.GetType(), "UniqueID").GetValue(current);
