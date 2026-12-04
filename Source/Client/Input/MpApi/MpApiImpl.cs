@@ -155,6 +155,12 @@ public sealed class MpApiImpl : IAPI
                 {
                     RegisterSyncMethod(method, null!);
                 }
+                // Как в Multiplayer: [SyncWorker] — сериализатор типа мода (у CE — комплект снаряжения Loadout; без него
+                // «выбрать комплект» во вкладке «Назначения» отвечал «действие мода не работает в сетевой игре»).
+                if (method.IsStatic && method.GetCustomAttribute<SyncWorkerAttribute>(false) is SyncWorkerAttribute worker)
+                {
+                    RegisterAttributedWorker(method, worker);
+                }
             }
             foreach (FieldInfo field in AccessTools.GetDeclaredFields(type))
             {
@@ -163,6 +169,29 @@ public sealed class MpApiImpl : IAPI
                     RegisterSyncField(field);
                 }
             }
+        }
+    }
+
+    private static readonly MethodInfo RegisterWorkerGeneric = AccessTools.Method(typeof(MpSerialization), nameof(MpSerialization.RegisterWorker));
+
+    /// <summary>Метод вида <c>static void (SyncWorker, ref T)</c> с [SyncWorker] → сериализатор типа T.</summary>
+    private static void RegisterAttributedWorker(MethodInfo method, SyncWorkerAttribute attr)
+    {
+        ParameterInfo[] ps = method.GetParameters();
+        if (ps.Length != 2 || ps[0].ParameterType != typeof(SyncWorker) || !ps[1].ParameterType.IsByRef || method.ReturnType != typeof(void))
+        {
+            Log.Warning($"[RWMLWC] Multiplayer API: [SyncWorker] {method.DeclaringType?.FullName}.{method.Name} — неожиданная подпись, пропущен");
+            return;
+        }
+        try
+        {
+            Type target = ps[1].ParameterType.GetElementType()!;
+            Delegate del = Delegate.CreateDelegate(typeof(SyncWorkerDelegate<>).MakeGenericType(target), method);
+            RegisterWorkerGeneric.MakeGenericMethod(target).Invoke(null, new object?[] { del, null, attr.isImplicit, attr.shouldConstruct });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"[RWMLWC] Multiplayer API: [SyncWorker] {method.DeclaringType?.FullName}.{method.Name} не зарегистрирован: {ex.Message}");
         }
     }
 

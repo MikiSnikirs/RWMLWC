@@ -753,6 +753,26 @@ public static class TestAutomation
                 Note($"settle: settle pressed at tile {c.Tile.tileId}");
             }));
         }
+        if (cfg.scenario == "celoadout")
+        {
+            // Комплект снаряжения CE из вкладки «Назначения» (CombatExtended.PawnColumnWorker_Loadout.SetLoadout —
+            // синхронный метод CE через Multiplayer API, комплект передаётся [SyncWorker] CE). c1 выбирает, оба записывают.
+            // Второй комплект — у обоих одинаково (метка и номер заданы), не командой: в колонии из теста он один.
+            sessionSteps.Enqueue((startTick + (cfg.issuer ? 100 : 120), "celoadout: add", () =>
+            {
+                Type? manager = HarmonyLib.AccessTools.TypeByName("CombatExtended.LoadoutManager");
+                Type? loadoutType = HarmonyLib.AccessTools.TypeByName("CombatExtended.Loadout");
+                if (manager == null || loadoutType == null) return;
+                object l = Activator.CreateInstance(loadoutType, "rwmlwc test", 7777)!;
+                HarmonyLib.AccessTools.Method(manager, "AddLoadout").Invoke(null, new[] { l });
+                Note("celoadout: added test loadout 7777");
+            }));
+            if (cfg.issuer)
+            {
+                sessionSteps.Enqueue((startTick + 300, "celoadout: set", CeLoadoutSet));
+            }
+            sessionSteps.Enqueue((startTick + (cfg.issuer ? 900 : 950), "celoadout: check", CeLoadoutCheck));
+        }
         if (cfg.scenario == "cursors")
         {
             // TST-050: c1 «водит» курсором (точки рядом с центром карты), c2 видит его в цвете c1 с именем.
@@ -1812,6 +1832,7 @@ public static class TestAutomation
                 case "squads":
                 case "settle":
                 case "cursors":
+                case "celoadout":
                 case "color":
                     break; // срабатывают позже, из кадра (SessionFrame): приказы идут как ввод игрока
                 case "snap-save":
@@ -5317,6 +5338,43 @@ public static class TestAutomation
         }
 
         Note($"designate: tick={Find.TickManager.TicksGame}, cut={cutCells.Count} cells, wall={wallCells.Count}+1, zone={zoneCells.Count}, hunt={(prey != null ? prey.LabelShort : "none")}; captured={DesignatorCommands.Captured}, sent={LockstepClient.CommandsSent}");
+    }
+
+    private static Pawn? CeLoadoutPawn() =>
+        Find.Maps.Count == 0 ? null : Find.Maps[0].mapPawns.FreeColonistsSpawned.Where(p => p.outfits != null).OrderBy(p => p.thingIDNumber).FirstOrDefault();
+
+    private static void CeLoadoutSet()
+    {
+        Type? worker = HarmonyLib.AccessTools.TypeByName("CombatExtended.PawnColumnWorker_Loadout");
+        Type? manager = HarmonyLib.AccessTools.TypeByName("CombatExtended.LoadoutManager");
+        Pawn? pawn = CeLoadoutPawn();
+        if (worker == null || manager == null || pawn == null)
+        {
+            Note("celoadout: CE or colonist not found");
+            return;
+        }
+        var loadouts = (System.Collections.IList)HarmonyLib.AccessTools.Property(manager, "Loadouts").GetValue(null);
+        object? current = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("CombatExtended.Utility_Loadouts"), "GetLoadout")?.Invoke(null, new object[] { pawn });
+        object? pick = null;
+        foreach (object l in loadouts)
+        {
+            if (!ReferenceEquals(l, current)) { pick = l; break; }
+        }
+        if (pick == null)
+        {
+            Note($"celoadout: no other loadout (count {loadouts.Count})");
+            return;
+        }
+        HarmonyLib.AccessTools.Method(worker, "SetLoadout").Invoke(null, new[] { pawn, pick });
+        Note($"celoadout: set pawn {pawn.thingIDNumber} to '{pick}' (was '{current}') at tick {Find.TickManager.TicksGame}");
+    }
+
+    private static void CeLoadoutCheck()
+    {
+        Pawn? pawn = CeLoadoutPawn();
+        object? current = pawn == null ? null : HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("CombatExtended.Utility_Loadouts"), "GetLoadout")?.Invoke(null, new object[] { pawn });
+        int id = current == null ? -1 : (int)HarmonyLib.AccessTools.Property(current.GetType(), "UniqueID").GetValue(current);
+        Note($"celoadout: check pawn {pawn?.thingIDNumber} loadout id {id} '{current}' at tick {Find.TickManager.TicksGame}");
     }
 
     private static void NoteMapSummary()
