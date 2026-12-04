@@ -26,6 +26,7 @@ internal static class StaticStateProbe
         "HarmonyLib", "MonoMod", "Newtonsoft", "NAudio", "K4os", "ZstdSharp", "AssetsTools", "Fmod5Sharp", "ISharpZipLib",
         "CommunityToolkit", "IndexRange", "OggVorbisEncoder", "PsdSharp", "VulkanEx", "AssetRipper", "JxlSharp", "steamworks",
         "com.rlabrecque", "Steamworks", "SharpZipLib", "ICSharpCode", "Ionic", "YamlDotNet", "SixLabors",
+        "RWMLWC", "HarmonySharedState", // свои поля (у игроков разные по устройству: имя, папка, сеть) и общий реестр Harmony
     };
 
     // Поля чисто интерфейса: окна, текстуры, звук — у игроков разные и для симуляции не важны.
@@ -109,7 +110,7 @@ internal static class StaticStateProbe
             }
             return d;
         }
-        string[] noise = { "Time", "time", "Frame", "frame", "realtime", "Realtime", "lastUpdate", "Mouse", "mouse", "scroll", "Scroll", "Hover", "hover", "Steam", "steam", "Profiler", "Perf", "perf", "Log", "log" };
+        string[] noise = { "Time", "time", "Frame", "frame", "Mouse", "mouse", "scroll", "Scroll", "Hover", "hover", "Steam", "steam", "Profiler", "Perf", "perf", "Log", "log", "Cache", "cache", "Material", "material", "Mat.", "MatPool", "View", "view", "Rect", "Path", "path", "generation", "Debug", "Rand.seed", "Rand.iterations", "Overlay", "overlay", "Hits", "Shadow", "Silhouette", "Graphic", "graphic", "Texture", "texture", "Icon", "icon", "Gizmo", "Architect", "Widget", "Tooltip", "CableRot", "beautyRelevantCells", "Language", "Translat", "Keyed", "Cursor", "cursor" };
         var a = Parse(mine);
         var b = Parse(other);
         var res = new List<string>();

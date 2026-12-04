@@ -115,8 +115,9 @@ def main():
                     d[k] = v
             return d
         sa, sb = statics(za), statics(zb)
-        noise = ("Time", "time", "Frame", "frame", "Mouse", "mouse", "scroll", "Scroll", "Steam", "steam", "Profiler", "Perf", "perf", "Log", "log")
+        noise = ("Time", "time", "Frame", "frame", "Mouse", "mouse", "scroll", "Scroll", "Hover", "hover", "Steam", "steam", "Profiler", "Perf", "perf", "Log", "log", "Cache", "cache", "Material", "material", "Mat.", "MatPool", "View", "view", "Rect", "Path", "path", "generation", "Debug", "Rand.seed", "Rand.iterations", "Overlay", "overlay", "Hits", "Shadow", "Silhouette", "Graphic", "graphic", "Texture", "texture", "Icon", "icon", "Gizmo", "Architect", "Widget", "Tooltip", "CableRot", "beautyRelevantCells", "Language", "Translat", "Keyed", "Cursor", "cursor")
         diff = [k for k in sorted(set(sa) & set(sb)) if sa[k] != sb[k] and not any(n in k for n in noise)
+                and not k.startswith(("RWMLWC|", "HarmonySharedState|"))
                 and not (sa[k].startswith("obj:") and sb[k].startswith("obj:"))]
         print(f"--- statics.txt: полей {len(sa)}/{len(sb)}, различаются {len(diff)}")
         for k in diff[:60]:
