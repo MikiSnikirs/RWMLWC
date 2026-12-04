@@ -574,6 +574,10 @@ public sealed class Session
             (reason, reject) = (RejectReason.Other, $"имени «{hello.PlayerName}» нет в списке игроков этого сервера");
         else if (_gameVersion != null && hello.GameVersion != _gameVersion)
             (reason, reject) = (RejectReason.GameVersionMismatch, $"версия игры {hello.GameVersion}, в сессии {_gameVersion}");
+        // Игра 04.12 на троих: у HS была 0.0.24, у остальных 0.0.25 (протокол один) — десинки, которых у
+        // игроков с одной версией нет. Версия сессии — от первого вошедшего, как версия игры.
+        else if (_modVersion != null && hello.ModVersion != _modVersion)
+            (reason, reject) = (RejectReason.ModVersionMismatch, $"версия RWMLWC {hello.ModVersion}, в сессии {_modVersion} — поставьте {_modVersion}");
         else if (_modListHash != null && hello.ModListHash != _modListHash)
         {
             reason = RejectReason.ModListMismatch;
@@ -633,6 +637,7 @@ public sealed class Session
         }
 
         _gameVersion ??= hello.GameVersion;
+        _modVersion ??= hello.ModVersion;
         if (_modListHash == null)
         {
             _modListHash = hello.ModListHash;
@@ -686,6 +691,7 @@ public sealed class Session
     }
 
     private string? _gameVersion;
+    private string? _modVersion;
     // Скорость, которую последней выбрал игрок (v12); null — ещё никто не выбирал.
     private byte? _chosenSpeed;
     private ulong? _modListHash;

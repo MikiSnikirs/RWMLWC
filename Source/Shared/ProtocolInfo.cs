@@ -36,7 +36,9 @@ public static class ProtocolInfo
     /// 23 — PlayerState.Busy: игрок занят перестройкой карты мира, часы его не ждут, 0.0.13;
     /// 24 — синхронный метод Romance on the Rim (отключить потребность), переподключение того же игрока, 0.0.15;
     /// 25 — планы карты в выделении автора и как владельцы кнопок (KPlan, RefPlan), 0.0.17;
-    public const int ProtocolVersion = 25;
+    /// 26 — версия сборки RWMLWC в Hello (HelloMessage.ModVersion, отказ ModVersionMismatch); синхронные поля комплектов CE
+    /// (0.0.25 добавил их в общий список полей Multiplayer API, номера полей у 0.0.24 и 0.0.25 различались), 0.0.26;
+    public const int ProtocolVersion = 26;
 
     /// <summary>Идентификатор мода: packageId в About.xml и id экземпляра Harmony.</summary>
     public const string ModId = "MikiSnikirs.RWMLWC";

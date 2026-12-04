@@ -330,6 +330,7 @@ public static class LockstepClient
             connection.Send(new HelloMessage
             {
                 GameVersion = VersionControl.CurrentVersionStringWithRev,
+                ModVersion = ModVersionString, // v26: сервер сверяет версию сборки
                 PlayerName = playerName,
                 ModListHash = ModListHash(),
                 ModIds = ModIds(), // v10: сервер запоминает список сессии и отдаёт его при несовпадении
@@ -1820,6 +1821,9 @@ public static class LockstepClient
 
     // Сервер только сравнивает это число между игроками. Порядок модов важен для игры, поэтому
     // хеш считается по списку включённых модов в порядке загрузки.
+    /// <summary>Версия сборки RWMLWC (Directory.Build.props), например «0.0.26».</summary>
+    internal static string ModVersionString => typeof(LockstepClient).Assembly.GetName().Version?.ToString(3) ?? "";
+
     private static ulong ModListHash()
     {
         Fnv64 hash = Fnv64.Create();
