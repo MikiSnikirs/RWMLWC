@@ -257,6 +257,9 @@ public static class TestAutomation
                     // modsites settlements: начинать с фракции, чей defName не меньше этого (одна карта на прогон).
                     modSitesFrom = value;
                     break;
+                case "ringstack":
+                    if (int.TryParse(value, out int rs)) RandRing.StackThings.Add(rs);
+                    break;
                 case "randring":
                     // T-087: randring=0 — выключить кольцевой буфер Rand (замер его цены).
                     RandRing.Enabled = value != "0";
