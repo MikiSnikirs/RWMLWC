@@ -74,6 +74,7 @@ internal static class Patch_OptionListing_SessionMenu
         {
             NetworkGameMenu.EntryFrame();
             JoinMemory.EntryFrame();
+            RWMLWC.Client.Sim.DefSanity.EntryFrame();
         }
         SessionMenu.AddOptions(optList);
     }
@@ -174,6 +175,9 @@ internal static class SteamInvite
             "Присоединиться к игре друга? Текущая игра будет закрыта без сохранения.",
             () => { _pendingHost = host; GenScene.GoToMainMenu(); }, destructive: true, null, WindowLayer.Super));
     }
+
+    /// <summary>SteamID хоста из rich presence «connect» друга (он открыл сессию); 0 — не открыл.</summary>
+    internal static ulong HostOf(string? connect) => Parse(connect);
 
     private static ulong Parse(string? text)
     {
