@@ -75,7 +75,7 @@ internal static class WvcXenotypeCaches
 
     private static void ResetTickGates()
     {
-        if (!LockstepClient.InSession) return;
+        if (!LockstepClient.SessionWorld) return; // LoadedGame снимка идёт до InSession
         foreach (FieldInfo f in tickGates) f.SetValue(null, -1);
     }
 
