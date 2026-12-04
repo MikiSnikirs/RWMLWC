@@ -75,6 +75,8 @@ public enum RejectReason : byte
     /// хозяина, которые у игрока другие; клиент предлагает записать их и перезапустить игру.
     /// </summary>
     ModConfigMismatch = 9,
+    /// <summary>Версия сборки RWMLWC у игрока не та, что у хозяина сессии (v26): при одном протоколе игра всё равно идёт по-разному.</summary>
+    ModVersionMismatch = 10,
 }
 
 /// <summary>Константы полей.</summary>
@@ -189,6 +191,8 @@ public sealed class HelloMessage : Message
     public byte[] ModConfigs = Array.Empty<byte>();
     /// <summary>Войти, даже если настройки модов отличаются от хозяйских (игрок выбрал «войти без обновления», v11).</summary>
     public bool AcceptConfigDiff;
+    /// <summary>Версия сборки RWMLWC, например «0.0.26» (v26); пусто — не прислал.</summary>
+    public string ModVersion = "";
 
     public override void Write(PacketWriter w)
     {
@@ -203,6 +207,7 @@ public sealed class HelloMessage : Message
         ModListCodec.Write(w, ModIds);
         w.WriteBytes(ModConfigs);
         w.WriteBool(AcceptConfigDiff);
+        w.WriteString(ModVersion);
     }
 
     internal static HelloMessage Read(ref PacketReader r)
@@ -223,6 +228,7 @@ public sealed class HelloMessage : Message
         if (r.Remaining > 0) msg.ModIds = ModListCodec.Read(ref r);
         if (r.Remaining > 0) msg.ModConfigs = r.ReadBytes();
         if (r.Remaining > 0) msg.AcceptConfigDiff = r.ReadBool();
+        if (r.Remaining > 0) msg.ModVersion = r.ReadString();
         return msg;
     }
 }

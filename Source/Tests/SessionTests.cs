@@ -42,11 +42,11 @@ public class SessionTests
         return (new Session(new SessionOptions { StartTick = StartTick, SessionSeed = 0xABCDEF }, log.Add), log);
     }
 
-    private static TestClient Join(Session s, string name, ulong modList = 7, int protocol = ProtocolInfo.ProtocolVersion, string? from = null)
+    private static TestClient Join(Session s, string name, ulong modList = 7, int protocol = ProtocolInfo.ProtocolVersion, string? from = null, string modVersion = "0.0.26")
     {
         var (client, server) = InMemoryConnection.CreatePair(from ?? name, "server");
         s.Accept(server);
-        client.Send(new HelloMessage { PlayerName = name, GameVersion = "1.7.5005", ModListHash = modList, ProtocolVersion = protocol });
+        client.Send(new HelloMessage { PlayerName = name, GameVersion = "1.7.5005", ModListHash = modList, ProtocolVersion = protocol, ModVersion = modVersion });
         s.Pump();
         var c = new TestClient(client);
         c.Drain();
@@ -196,6 +196,7 @@ public class SessionTests
     [InlineData("protocol", RejectReason.ProtocolMismatch)]
     [InlineData("modlist", RejectReason.ModListMismatch)]
     [InlineData("name", RejectReason.NameTaken)]
+    [InlineData("modversion", RejectReason.ModVersionMismatch)]
     public void BadHandshakeIsRejected(string what, RejectReason expected)
     {
         var (s, _) = NewSession();
@@ -204,6 +205,7 @@ public class SessionTests
         {
             "protocol" => Join(s, "B", protocol: ProtocolInfo.ProtocolVersion + 1),
             "modlist" => Join(s, "B", modList: 8),
+            "modversion" => Join(s, "B", modVersion: "0.0.25"),
             _ => Join(s, "A", from: "elsewhere"), // то же имя с другого адреса
         };
         var reject = Assert.IsType<RejectMessage>(Assert.Single(bad.Received));
@@ -360,7 +362,7 @@ public class SessionTests
         // Сервер ещё не прошёл Pump и не разослал уход — B уже вернулся.
         var (client, server) = InMemoryConnection.CreatePair("B", "server");
         s.Accept(server);
-        client.Send(new HelloMessage { PlayerName = "B", GameVersion = "1.7.5005", ModListHash = 7 });
+        client.Send(new HelloMessage { PlayerName = "B", GameVersion = "1.7.5005", ModListHash = 7, ModVersion = "0.0.26" });
         s.Pump();
         var b2 = new TestClient(client);
         b2.Drain();
@@ -499,7 +501,7 @@ public class SessionTests
         var (s, _) = NewSession();
         var (client, server) = InMemoryConnection.CreatePair("A", "server");
         s.Accept(new FixedPing(server));
-        client.Send(new HelloMessage { PlayerName = "A", GameVersion = "1.7.5005", ModListHash = 7 });
+        client.Send(new HelloMessage { PlayerName = "A", GameVersion = "1.7.5005", ModListHash = 7, ModVersion = "0.0.26" });
         var a = new TestClient(client);
         Step(s, ProtocolLimits.PlayersRefreshMs, a);        // пинг стал известен (25) — новый состав
         Assert.Equal(25, a.Received.OfType<PlayersMessage>().Last().Players.Single().PingMs);
