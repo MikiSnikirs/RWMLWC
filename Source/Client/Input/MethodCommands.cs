@@ -147,6 +147,9 @@ public static class MethodCommands
         UiMethod(typeof(PawnBanishUtility), nameof(PawnBanishUtility.Banish), PermissionLevel.Full, new[] { typeof(Pawn), typeof(bool) });
         // Группа управления механоида (колонка вкладки «Механоиды»).
         UiMethod(typeof(MechanitorControlGroup), nameof(MechanitorControlGroup.Assign));
+        // Режим группы (кнопка группы на панели механитора: работа, подзарядка, сопровождение…). Игра 04.12: менялся
+        // только у нажавшего — у другого игрока транспортные дроны шли работать или стояли, десинки с Mech_Lifter.
+        UiMethod(typeof(MechanitorControlGroup), nameof(MechanitorControlGroup.SetWorkMode), PermissionLevel.Full, new[] { typeof(MechWorkModeDef) });
         // Свои действия RWMLWC для окон, где игра меняет состояние прямо в интерфейсе (UiGapSync).
         Method(typeof(UiGapSync), nameof(UiGapSync.SetRewardPrefs));
         Method(typeof(UiGapSync), nameof(UiGapSync.SetStoryteller));

@@ -759,6 +759,15 @@ public static class TestAutomation
                 Note($"settle: settle pressed at tile {c.Tile.tileId}");
             }));
         }
+        if (cfg.scenario == "mechmode")
+        {
+            // Режим группы механоидов через меню кнопки группы (MechanitorControlGroupGizmo.GetWorkModeOptions), c1 выбирает.
+            if (cfg.issuer)
+            {
+                sessionSteps.Enqueue((startTick + 300, "mechmode: set", MechModeSet));
+            }
+            sessionSteps.Enqueue((startTick + (cfg.issuer ? 900 : 950), "mechmode: check", MechModeCheck));
+        }
         if (cfg.scenario == "celoadout")
         {
             // Комплект снаряжения CE из вкладки «Назначения» (CombatExtended.PawnColumnWorker_Loadout.SetLoadout —
@@ -1840,6 +1849,7 @@ public static class TestAutomation
                 case "settle":
                 case "cursors":
                 case "celoadout":
+                case "mechmode":
                 case "color":
                     break; // срабатывают позже, из кадра (SessionFrame): приказы идут как ввод игрока
                 case "snap-save":
@@ -5345,6 +5355,30 @@ public static class TestAutomation
         }
 
         Note($"designate: tick={Find.TickManager.TicksGame}, cut={cutCells.Count} cells, wall={wallCells.Count}+1, zone={zoneCells.Count}, hunt={(prey != null ? prey.LabelShort : "none")}; captured={DesignatorCommands.Captured}, sent={LockstepClient.CommandsSent}");
+    }
+
+    private static MechanitorControlGroup? MechModeGroup() =>
+        Find.Maps.Count == 0 ? null : Find.Maps[0].mapPawns.FreeColonistsSpawned.OrderBy(p => p.thingIDNumber)
+            .Select(p => p.mechanitor?.controlGroups?.FirstOrDefault(g => g.MechsForReading.Count > 0)).FirstOrDefault(g => g != null);
+
+    private static void MechModeSet()
+    {
+        MechanitorControlGroup? g = MechModeGroup();
+        if (g == null)
+        {
+            Note("mechmode: no control group with mechs");
+            return;
+        }
+        MechWorkModeDef target = g.WorkMode == MechWorkModeDefOf.Recharge ? MechWorkModeDefOf.Work : MechWorkModeDefOf.Recharge;
+        FloatMenuOption? opt = MechanitorControlGroupGizmo.GetWorkModeOptions(g).FirstOrDefault(o => o.Label == target.LabelCap.ToString());
+        opt?.action?.Invoke();
+        Note($"mechmode: chose {target.defName} (option {(opt != null ? "found" : "missing")}) at tick {Find.TickManager.TicksGame}, local now {g.WorkMode.defName}");
+    }
+
+    private static void MechModeCheck()
+    {
+        MechanitorControlGroup? g = MechModeGroup();
+        Note($"mechmode: check group {g?.Index} mode {g?.WorkMode?.defName} mechs {g?.MechsForReading.Count} at tick {Find.TickManager.TicksGame}");
     }
 
     private static Pawn? CeLoadoutPawn() =>
