@@ -67,6 +67,12 @@ internal static class VisualRandIsolation
         ("RimWorld.Dialog_NamePlayerSettlement", ".ctor"),
         ("Verse.Window", "PostOpen"),
 
+        // Открытие любого окна: WindowStack.Add вызывает PreOpen и PostOpen окна, а наследники переопределяют их без
+        // base (запись Window.PostOpen выше их не ловит). Кнопка ритуала идёт командой у всех, а окно «Начать ритуал»
+        // открывается только у нажавшего: его PostOpen подбирает зрителей (FillPawns → RitualSpectatorFilter_WillWitnessExecution
+        // → PreceptComp_UnwillingToDo_Chance: Rand.Value) — у автора 2 лишних вызова общего Rand в тике (десинк 04.12 22:58, стеки Rand).
+        ("Verse.WindowStack", "Add"),
+
         // Конструктор любого Def: поле debugRandomId = (ushort)Rand.RangeInclusive(0, 65535) (1.7) берёт общий Rand.
         // Моды создают Def лениво при первом обращении (Genes40k: ModSettings.CustomPreset → new ChapterColourDef):
         // у одного игрока это случилось вне тика, у другого — в тике (флаг Building_DecorativeFlag в modmech),
