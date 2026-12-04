@@ -72,6 +72,12 @@ internal static class VisualRandIsolation
         // у одного игрока это случилось вне тика, у другого — в тике (флаг Building_DecorativeFlag в modmech),
         // общий Rand расходился на 1–9 вызовов сразу после входа (t097c2–c7, трассировка t097c7).
         ("Verse.Def", ".ctor"),
+
+        // Портрет пешки, нарисованный из тика: мысль «беспокоится о здоровье возлюбленного» показывает пузырь влюблённых
+        // (MakeLoverBubble → PortraitsCache.Get), и если портрета нет в кэше, он рисуется тут же — а при отрисовке мод
+        // лицевой анимации берёт общий Rand. В только что загруженной игре кэш пуст, в давно идущей — нет: у Mikael и
+        // Кошки общий Rand расходился на 3–5 вызовов после каждого входа и синхронизации (тест long3 04.12, стеки Rand).
+        ("RimWorld.PortraitsCache", "Get"),
     };
 
     // То же для методов модов: без мода записи нет — и предупреждения нет.
@@ -82,6 +88,8 @@ internal static class VisualRandIsolation
         ("DMSSR.Verbs.Verb_MechParticleBeam", "UpdateBeamVisual"),
         // Летящая гильза Combat Extended (только вспышка): с настоящей камерой — видна у смотрящего, общий Rand не тратит.
         ("CombatExtended.CE_Utility", "ThrowEmptyCasing"),
+        // Facial Animation: анимация лица при отрисовке пешки (моргание и т. п.) — Rand; отрисовка бывает и внутри тика (портреты).
+        ("FacialAnimation.FacialAnimationControllerComp", "UpdateAnimation"),
     };
 
     /// <summary>Сейчас выполняется изолированный визуальный код (вложенность). Для SimCamera.</summary>
