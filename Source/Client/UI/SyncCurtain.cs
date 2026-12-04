@@ -269,14 +269,40 @@ public static class SyncCurtain
 [HarmonyPatch(typeof(UIRoot_Play), nameof(UIRoot_Play.UIRootOnGUI))]
 internal static class Patch_UIRootPlay_CurtainFadeOut
 {
-    private static void Prefix() => SyncCurtain.DrawFadeOut();
+    /// <summary>
+    /// Пока под застывшим кадром идёт загрузка снимка, интерфейс игры не работает: загрузка в другом потоке уже
+    /// уничтожает карты, а клик по карте (меню приказов) читал её память — AccessViolationException и вылет игры
+    /// (игра пользователя 04.12 14:26). Штатный экран загрузки сам перехватывает ввод; застывший кадр — нет.
+    /// </summary>
+    private static bool Prefix()
+    {
+        if (SyncCurtain.Active && LongEventHandler.AnyEventNowOrWaiting)
+        {
+            return false;
+        }
+        SyncCurtain.DrawFadeOut();
+        return true;
+    }
 }
 
 /// <summary>Во время загрузки снимка — застывший кадр вместо экрана загрузки (для тех, кто её не вызывал).</summary>
 [HarmonyPatch(typeof(LongEventHandler), nameof(LongEventHandler.LongEventsOnGUI))]
 internal static class Patch_LongEventsOnGUI_Curtain
 {
-    private static bool Prefix() => !SyncCurtain.Draw();
+    private static bool Prefix()
+    {
+        if (!SyncCurtain.Draw())
+        {
+            return true;
+        }
+        // Клики и клавиши во время загрузки никуда не идут (см. Patch_UIRootPlay_CurtainFadeOut).
+        Event e = Event.current;
+        if (e != null && (e.isMouse || e.isKey || e.type == EventType.ScrollWheel))
+        {
+            e.Use();
+        }
+        return false;
+    }
 }
 
 /// <summary>Карта в стазисе: затемнение и надпись, чтобы было видно, почему всё замерло.</summary>
