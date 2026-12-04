@@ -126,13 +126,13 @@ public static class RandRing
         int from = Math.Max(aMin, bMin), to = Math.Min(aMax, bMax);
         foreach (int tick in a.Keys.Concat(b.Keys).Select(k => k.tick).Where(t => t >= from && t <= to).Distinct().OrderBy(t => t))
         {
-            var diff = a.Keys.Concat(b.Keys).Where(k => k.tick == tick && k.thing != -1).Distinct()
+            var diff = a.Keys.Concat(b.Keys).Where(k => k.tick == tick).Distinct()
                 .Where(k => (a.TryGetValue(k, out int ca) ? ca : 0) != (b.TryGetValue(k, out int cb) ? cb : 0))
                 .Select(k => k.thing).Take(3).ToList();
             if (diff.Count == 0) continue;
             foreach (int th in diff) StackThings.Add(th);
             while (StackThings.Count > 6) StackThings.Remove(StackThings.First());
-            return $"тик {tick}: разное число вызовов Rand у {string.Join(", ", diff)} — их стеки пишутся до конца сессии";
+            return $"тик {tick}: разное число вызовов Rand у {string.Join(", ", diff.Select(d => d == -1 ? "вызовов вне хода вещей (-1)" : d.ToString()))} — их стеки пишутся до конца сессии";
         }
         return "по кольцам вещь с разным числом вызовов не найдена";
     }
