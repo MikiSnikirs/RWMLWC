@@ -326,10 +326,24 @@ public static class SteamNet
         }
     }
 
+    /// <summary>
+    /// Игра закрывается (Steam выключается): поток опроса больше не зовёт Steam. Вылет 04.12 14:52 — поток опроса
+    /// упал в SteamNetworkingSockets, когда игра уже закрывалась после ошибки.
+    /// </summary>
+    private static volatile bool _stopping;
+
+    internal static void StopPolling()
+    {
+        _stopping = true;
+        Wake.Set();
+        Thread? t = _pollThread;
+        if (t != null && t != Thread.CurrentThread) t.Join(500);
+    }
+
     private static void PollLoop()
     {
         var scratch = new nint[64];
-        while (true)
+        while (!_stopping)
         {
             int total = 0;
             try
