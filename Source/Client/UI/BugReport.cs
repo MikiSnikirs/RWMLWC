@@ -37,6 +37,9 @@ public static class BugReport
     /// <summary>Своё кольцо Rand из последнего отчёта о расхождении — сравнить с кольцом из отчёта другого игрока.</summary>
     private static string? lastOwnRing;
 
+    /// <summary>Свои статические поля из последнего отчёта о расхождении — сравнить с полями другого игрока.</summary>
+    private static string? lastOwnStatics;
+
     public static void OnForwardedChunk(SnapshotChunkMessage chunk)
     {
         try
@@ -75,6 +78,15 @@ public static class BugReport
             string result = RWMLWC.Client.Sim.RandRing.WatchFromRings(lastOwnRing, reader.ReadToEnd());
             Log.Message("[RWMLWC] разбор расхождения: " + result);
             TestAutomation.Note("bugreport: ring compare: " + result);
+            var st = archive.GetEntry("statics.txt");
+            if (st != null && lastOwnStatics != null)
+            {
+                using var sr = new StreamReader(st.Open());
+                List<string> diff = RWMLWC.Client.Sim.StaticStateProbe.Diff(lastOwnStatics, sr.ReadToEnd());
+                string text = diff.Count == 0 ? "статические поля совпадают" : "статические поля различаются (" + diff.Count + "): " + string.Join("; ", diff.Take(15));
+                Log.Message("[RWMLWC] разбор расхождения: " + text);
+                TestAutomation.Note("bugreport: statics compare: " + string.Join(" || ", diff));
+            }
         }
         catch (Exception ex)
         {
@@ -200,6 +212,8 @@ public static class BugReport
             if (Current.Game != null && RWMLWC.Client.Sim.RandRing.Count > 0)
             {
                 int since = (LockstepClient.LastDesyncTick >= 0 ? LockstepClient.LastDesyncTick : Find.TickManager.TicksGame) - 400;
+                lastOwnStatics = RWMLWC.Client.Sim.StaticStateProbe.Dump();
+                AddText(zip, "statics.txt", lastOwnStatics);
                 lastOwnRing = RWMLWC.Client.Sim.RandRing.DumpText(since);
                 AddText(zip, "randring.txt", lastOwnRing);
                 if (RWMLWC.Client.Sim.RandRing.StackThings.Count > 0) AddText(zip, "randstack.txt", RWMLWC.Client.Sim.RandRing.DumpStacks(since - 20000));

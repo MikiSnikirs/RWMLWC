@@ -105,6 +105,23 @@ def main():
         if shown == 0:
             print(f"--- {n}: пешки совпадают")
 
+    # statics.txt: статические поля игры и модов с разными значениями у двух игроков.
+    if "statics.txt" in za.namelist() and "statics.txt" in zb.namelist():
+        def statics(z):
+            d = {}
+            for l in z.read("statics.txt").decode("utf-8", "replace").splitlines():
+                if l and not l.startswith("#") and "=" in l:
+                    k, v = l.split("=", 1)
+                    d[k] = v
+            return d
+        sa, sb = statics(za), statics(zb)
+        noise = ("Time", "time", "Frame", "frame", "Mouse", "mouse", "scroll", "Scroll", "Steam", "steam", "Profiler", "Perf", "perf", "Log", "log")
+        diff = [k for k in sorted(set(sa) & set(sb)) if sa[k] != sb[k] and not any(n in k for n in noise)
+                and not (sa[k].startswith("obj:") and sb[k].startswith("obj:"))]
+        print(f"--- statics.txt: полей {len(sa)}/{len(sb)}, различаются {len(diff)}")
+        for k in diff[:60]:
+            print(f"  {k}: A={sa[k][:80]} B={sb[k][:80]}")
+
 
 if __name__ == "__main__":
     main()
