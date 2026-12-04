@@ -157,6 +157,11 @@ public static class LockstepClient
     /// <summary>Идёт сессия: сервер прислал Welcome.</summary>
     public static bool InSession => state == State.InSession;
 
+    /// <summary>
+    /// Мир сессии: в ней или загружаем её снимок (LoadedGame модов при загрузке снимка идёт ещё до InSession).
+    /// </summary>
+    public static bool SessionWorld => state == State.InSession || state == State.Loading || state == State.WaitingSnapshot;
+
     public static int PlayerId { get; private set; }
 
     public static int TickUpTo => tickUpTo;
