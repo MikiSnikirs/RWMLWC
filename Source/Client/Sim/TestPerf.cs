@@ -28,7 +28,10 @@ internal static class TestPerf
     // ---- Dubs Performance Analyzer (метка dpa=1): замеры по очереди, верхние строки — в журнал прогона ----
     // Через reflection: DPA — чужой мод, ссылки на него нет. Окно анализатора открывается (так он ставит свои
     // патчи и начинает замер), затем выбираются записи по классу; каждая меряется DpaSeconds секунд.
-    private static readonly string[] DpaEntries = { "H_DoSingleTick", "H_HarmonyPatches", "H_TickListTick", "H_Root" };
+    // Без H_HarmonyPatches: этот замер переписывает на лету все патчи Harmony (MethodTransplanting) и на 1.7 (Waylith)
+    // портил память — ошибки в чужих простейших методах и вылет игры ровно через ~21 с после начала замера
+    // (игра пользователя 04.12 14:52 и 18:24).
+    private static readonly string[] DpaEntries = { "H_DoSingleTick", "H_TickListTick", "H_Root" };
     private const float DpaStart = 20f, DpaSeconds = 25f;
     private static int _dpaIndex = -1;
     private static float _dpaSwitched;
@@ -156,7 +159,8 @@ internal static class TestPerf
         float inSession = now - _sessionStart;
 
         PerfLog(now);
-        if (RWMLWC.Client.World.CaravanSelfTest.ArmKey("dpa=1")) DpaStep(inSession);
+        // Только в автопрогоне теста: забытая метка dpa=1 в обычной игре (01.12) открывала анализатор в каждой сессии.
+        if (TestAutomation.AutomationActive && RWMLWC.Client.World.CaravanSelfTest.ArmKey("dpa=1")) DpaStep(inSession);
         // Остальное — когда в сессии есть ещё кто-то: время отсчитывается от его появления.
         int online = RWMLWC.Client.Maps.PlayerPresence.Component?.OnlinePlayers().Count() ?? 1;
         if (online < 2) { _togetherSince = -1f; return; }
