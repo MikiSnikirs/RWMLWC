@@ -287,6 +287,20 @@ internal static class Patch_Pawn_GetGizmos_Lend
 {
     private static Texture2D? _icon;
 
+    /// <summary>
+    /// Есть ли куда одолжить: поселение другого игрока, кроме того, где живёт пешка, и кроме своего (общая колония,
+    /// записанная за хостом, не в счёт — в ней и так играют оба).
+    /// </summary>
+    private static bool OtherPlayersHaveColonies(Pawn pawn)
+    {
+        var colonies = RWMLWC.Client.World.Colonies.Component;
+        if (colonies == null) return false;
+        int me = LockstepClient.PlayerId;
+        RimWorld.Planet.Settlement? home = pawn.MapHeld?.Parent as RimWorld.Planet.Settlement;
+        RimWorld.Planet.Settlement? mine = colonies.OwnedBy(me) ?? colonies.MemberOf(me);
+        return colonies.OwnedColonies().Any(c => c.owner != 0 && c.owner != me && c.settlement != home && c.settlement != mine);
+    }
+
     private static IEnumerable<Gizmo> Postfix(IEnumerable<Gizmo> __result, Pawn __instance)
     {
         foreach (Gizmo g in __result)
@@ -295,6 +309,12 @@ internal static class Patch_Pawn_GetGizmos_Lend
         }
         Pawn pawn = __instance;
         if (!LockstepClient.InSession || !pawn.IsColonist || pawn.Faction != Faction.OfPlayer || Rentals.Component?.Of(pawn.thingIDNumber) != null)
+        {
+            yield break;
+        }
+        // Одалживать некому, пока в мире нет поселения другого игрока (общая колония — всё общее). При исполнении
+        // команды кнопка есть всегда: у исполняющего свой номер игрока, а кнопку ищут в том же списке.
+        if (!CommandBus.Executing && !OtherPlayersHaveColonies(pawn))
         {
             yield break;
         }
