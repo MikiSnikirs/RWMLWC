@@ -120,6 +120,8 @@ public static class FieldWatch
     // а команда исполнится через несколько тиков — одно и то же значение отправляется один раз.
     private static readonly Dictionary<(object target, string field), object?> dragSent = new Dictionary<(object, string), object?>();
 
+    private static readonly FieldInfo? RechargeGroupField = AccessTools.Field(typeof(Dialog_RechargeSettings), "controlGroup");
+
     private static void RegisterAll()
     {
         // Строка счёта в списке верстака: «приостановить», число повторов; меню режима повтора.
@@ -182,6 +184,9 @@ public static class FieldWatch
         // «казнить виновного» на карточке персонажа (Ideology), идеология для обращения пленника, «нести больного» в караване.
         Add(typeof(CharacterCardUtility), nameof(CharacterCardUtility.DrawCharacterCard), (_, args) => (args[1] as Pawn)?.guilt, "awaitingExecution");
         Add(typeof(ITab_Pawn_Visitor), "DoPrisonerTab", (_, _) => (Find.Selector.SingleSelectedThing as Pawn)?.guest, "ideoForConversion");
+        // Пороги подзарядки группы механоидов (окно Dialog_RechargeSettings, кнопка OK пишет поле группы напрямую).
+        Add(typeof(Dialog_RechargeSettings), nameof(Dialog_RechargeSettings.DoWindowContents),
+            (instance, _) => RechargeGroupField?.GetValue(instance), "mechRechargeThresholds");
         AddExact(typeof(RimWorld.Planet.WITab_Caravan_Health), "DoRow", new[] { typeof(UnityEngine.Rect), typeof(Pawn) }, (_, args) => (args[1] as Pawn)?.health, "beCarriedByCaravanIfSick");
     }
 

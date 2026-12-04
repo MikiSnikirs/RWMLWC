@@ -17,7 +17,9 @@ public sealed class SessionOptions
     public uint SessionSeed;
 
     /// <summary>Сколько ждать <c>Hello</c> после подключения.</summary>
-    public TimeSpan HelloTimeout = TimeSpan.FromSeconds(10);
+    // 10 с не хватало: со сборкой из 260 модов игра после загрузки сейва ~30 с почти не отрисовывает кадры, и Hello
+    // (собирается в кадре, после установки соединения) уходит позже — сервер закрывал соединение (тесты mechmode 04.12).
+    public TimeSpan HelloTimeout = TimeSpan.FromSeconds(60);
 
     public int MaxPlayers = 8;
 
