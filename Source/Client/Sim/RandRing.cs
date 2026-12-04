@@ -41,6 +41,14 @@ public static class RandRing
     /// <summary>Этап тика: 0 — прочее (команды, рассказчик…), 1 — MapPreTick, 2 — MapPostTick, 3 — WorldTick.</summary>
     internal static byte Phase;
 
+    /// <summary>
+    /// Тест (ключ ringstack=&lt;номер вещи&gt;): для вызовов Rand в тике этой вещи — ещё и короткий стек (randstack.txt в
+    /// отчёте). Расхождение «у одной копии у пешки больше вызовов Rand» без стека не разобрать. -1 — выключено.
+    /// </summary>
+    public static readonly HashSet<int> StackThings = new HashSet<int>();
+    private const int StackCap = 40000;
+    private static readonly Queue<string> stacks = new Queue<string>();
+
     public static long Count => count;
 
     public static void OnTick(int tick)
@@ -74,6 +82,72 @@ public static class RandRing
         metas![i] = (((map?.uniqueID ?? -1) + 1) << 8) | Phase;
         iters![i] = (uint)(MapRandContext.CurrentRawState >> 32);
         defs![i] = CurDef;
+        if (StackThings.Count > 0 && StackThings.Contains(CurThing))
+        {
+            var st = new System.Diagnostics.StackTrace(2, false);
+            var sb = new StringBuilder();
+            sb.Append(curTick).Append(';').Append(CurThing).Append(';').Append(iters[i].ToString(CultureInfo.InvariantCulture)).Append(';');
+            for (int f = 0; f < st.FrameCount && f < 16; f++)
+            {
+                System.Reflection.MethodBase? m = st.GetFrame(f)?.GetMethod();
+                if (m == null) continue;
+                if (f > 0) sb.Append(" < ");
+                sb.Append(m.DeclaringType?.Name).Append('.').Append(m.Name);
+            }
+            if (stacks.Count >= StackCap) stacks.Dequeue();
+            stacks.Enqueue(sb.ToString());
+        }
+    }
+
+    /// <summary>
+    /// После расхождения (пришёл отчёт другого игрока): по двум кольцам найти вещи, у которых на первом разошедшемся
+    /// тике разное число вызовов Rand, и до конца сессии писать их стеки — следующий отчёт с ними покажет, чей код.
+    /// </summary>
+    public static string WatchFromRings(string mine, string other)
+    {
+        Dictionary<(int tick, int thing), int> Count(string text, out int minTick, out int maxTick)
+        {
+            var d = new Dictionary<(int, int), int>();
+            minTick = int.MaxValue;
+            maxTick = int.MinValue;
+            foreach (string line in text.Split('\n'))
+            {
+                if (line.Length == 0 || line[0] == '#') continue;
+                string[] f = line.Split(';');
+                if (f.Length < 5 || !int.TryParse(f[0], out int t) || !int.TryParse(f[3], out int th)) continue;
+                d[(t, th)] = d.TryGetValue((t, th), out int c) ? c + 1 : 1;
+                if (t < minTick) minTick = t;
+                if (t > maxTick) maxTick = t;
+            }
+            return d;
+        }
+        var a = Count(mine, out int aMin, out int aMax);
+        var b = Count(other, out int bMin, out int bMax);
+        int from = Math.Max(aMin, bMin), to = Math.Min(aMax, bMax);
+        foreach (int tick in a.Keys.Concat(b.Keys).Select(k => k.tick).Where(t => t >= from && t <= to).Distinct().OrderBy(t => t))
+        {
+            var diff = a.Keys.Concat(b.Keys).Where(k => k.tick == tick && k.thing != -1).Distinct()
+                .Where(k => (a.TryGetValue(k, out int ca) ? ca : 0) != (b.TryGetValue(k, out int cb) ? cb : 0))
+                .Select(k => k.thing).Take(3).ToList();
+            if (diff.Count == 0) continue;
+            foreach (int th in diff) StackThings.Add(th);
+            while (StackThings.Count > 6) StackThings.Remove(StackThings.First());
+            return $"тик {tick}: разное число вызовов Rand у {string.Join(", ", diff)} — их стеки пишутся до конца сессии";
+        }
+        return "по кольцам вещь с разным числом вызовов не найдена";
+    }
+
+    /// <summary>Стеки вызовов Rand вещей StackThings с тика sinceTick: «тик;счётчик;вызов &lt; вызывающий …».</summary>
+    public static string DumpStacks(int sinceTick)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# RWMLWC randstack; things " + string.Join(",", StackThings) + "; tick;thing;iter;frames (innermost first)");
+        foreach (string s in stacks)
+        {
+            int semi = s.IndexOf(';');
+            if (semi > 0 && int.TryParse(s.Substring(0, semi), out int t) && t >= sinceTick) sb.AppendLine(s);
+        }
+        return sb.ToString();
     }
 
     /// <summary>

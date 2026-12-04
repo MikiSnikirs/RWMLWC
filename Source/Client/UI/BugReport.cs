@@ -34,6 +34,9 @@ public static class BugReport
     // v14: отчёты других игроков, которые переслал сервер (в куске Tick — номер игрока).
     private static readonly Dictionary<(int from, int id), byte[]?[]> forwarded = new();
 
+    /// <summary>Своё кольцо Rand из последнего отчёта о расхождении — сравнить с кольцом из отчёта другого игрока.</summary>
+    private static string? lastOwnRing;
+
     public static void OnForwardedChunk(SnapshotChunkMessage chunk)
     {
         try
@@ -51,10 +54,31 @@ public static class BugReport
             string path = Path.Combine(dir, $"from-player{chunk.Tick}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.zip");
             File.WriteAllBytes(path, zip);
             TestAutomation.Note($"bugreport: received report of player {chunk.Tick}, {zip.Length} bytes, {path}");
+            WatchFromReport(zip);
         }
         catch (Exception ex)
         {
             Log.Warning("[RWMLWC] отчёт другого игрока не сохранён: " + ex.Message);
+        }
+    }
+
+    /// <summary>Кольцо Rand другого игрока против своего: чьи вызовы разошлись — их стеки писать дальше (RandRing.StackThings).</summary>
+    private static void WatchFromReport(byte[] zip)
+    {
+        try
+        {
+            if (lastOwnRing == null) return;
+            using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(zip), System.IO.Compression.ZipArchiveMode.Read);
+            var entry = archive.GetEntry("randring.txt");
+            if (entry == null) return;
+            using var reader = new StreamReader(entry.Open());
+            string result = RWMLWC.Client.Sim.RandRing.WatchFromRings(lastOwnRing, reader.ReadToEnd());
+            Log.Message("[RWMLWC] разбор расхождения: " + result);
+            TestAutomation.Note("bugreport: ring compare: " + result);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] кольца Rand не сравнены: " + ex.Message);
         }
     }
 
@@ -176,7 +200,9 @@ public static class BugReport
             if (Current.Game != null && RWMLWC.Client.Sim.RandRing.Count > 0)
             {
                 int since = (LockstepClient.LastDesyncTick >= 0 ? LockstepClient.LastDesyncTick : Find.TickManager.TicksGame) - 400;
-                AddText(zip, "randring.txt", RWMLWC.Client.Sim.RandRing.DumpText(since));
+                lastOwnRing = RWMLWC.Client.Sim.RandRing.DumpText(since);
+                AddText(zip, "randring.txt", lastOwnRing);
+                if (RWMLWC.Client.Sim.RandRing.StackThings.Count > 0) AddText(zip, "randstack.txt", RWMLWC.Client.Sim.RandRing.DumpStacks(since - 20000));
             }
             if (withThingDumps && Current.Game != null)
             {
