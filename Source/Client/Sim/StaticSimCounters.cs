@@ -15,6 +15,7 @@ namespace RWMLWC.Client.Sim;
 /// порядок списка → разная попутная переноска (Pawn_JobTracker.TryOpportunisticJob). Найдено 04.12 тестом long7
 /// (стеки Rand и выбор склада Mikael: у одной копии нож, у другой бревно).</item>
 /// <item>SlaveRebellionUtility — кэш шансов бунта рабов, стирается раз в 60000 тиков от разного момента.</item>
+/// <item>MapGenerator.playerStartSpotInt — точка высадки, известная только сгенерировавшему карту.</item>
 /// </list>
 /// </summary>
 internal static class StaticSimCounters
@@ -27,10 +28,15 @@ internal static class StaticSimCounters
         ("RimWorld.SlaveRebellionUtility", "mapMtbCacheNextWipeTick", 0),
         ("RimWorld.SlaveRebellionUtility", "cachedSlaveRebellionMTB", null),
         ("RimWorld.SlaveRebellionUtility", "cachedCombinedSlaveRebellionMTB", null),
+        // Точка высадки последней сгенерированной карты: есть только у того, кто карту генерировал. Моды берут её как
+        // «центр колонии» (Control Spine: куда идёт гостья Pyla) — у хоста точка высадки, у вошедшего центр карты
+        // (десинк 04.12 18:53, пешка 140492: цель 175,171 против 166,166).
+        ("Verse.MapGenerator", "playerStartSpotInt", IntVec3.Invalid),
     };
 
     internal static void Reset()
     {
+        // Новая игра: точку высадки задаст генерация карты (после этого сброса) — она одинакова у всех, кто генерирует.
         foreach ((string type, string field, object? value) in Fields)
         {
             try
