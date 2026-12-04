@@ -23,6 +23,10 @@ internal static class StaticSimCounters
     private static readonly (string type, string field, object? value)[] Fields =
     {
         ("RimWorld.ListerHaulables", "groupCycleIndex", 0),
+        // Living Waters (patrickschwarzer.rivers): когда пешке снова идти пить к оазису и кэш мест по картам — не
+        // сохраняются; ByMap копит старые карты прошлых загрузок и при >6 чистит и NextDrink — у давно играющего раньше.
+        ("RimWorldRivers.JobGiver_DrinkAtOasis", "NextDrink", null),
+        ("RimWorldRivers.JobGiver_DrinkAtOasis", "ByMap", null),
         ("RimWorld.ListerHaulables", "cellCycleIndices", null),
         ("RimWorld.SlaveRebellionUtility", "pawnMtbCacheNextWipeTick", 0),
         ("RimWorld.SlaveRebellionUtility", "mapMtbCacheNextWipeTick", 0),
@@ -41,7 +45,12 @@ internal static class StaticSimCounters
         {
             try
             {
-                FieldInfo? f = AccessTools.Field(AccessTools.TypeByName(type), field);
+                Type? owner = AccessTools.TypeByName(type);
+                if (owner == null && !type.StartsWith("RimWorld.") && !type.StartsWith("Verse."))
+                {
+                    continue; // поле мода, мод не включён
+                }
+                FieldInfo? f = AccessTools.Field(owner, field);
                 if (f == null || !f.IsStatic)
                 {
                     Log.WarningOnce($"[RWMLWC] StaticSimCounters: нет поля {type}.{field}", (type + field).GetHashCode());

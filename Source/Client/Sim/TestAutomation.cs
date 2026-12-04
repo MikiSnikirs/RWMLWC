@@ -257,6 +257,9 @@ public static class TestAutomation
                     // modsites settlements: начинать с фракции, чей defName не меньше этого (одна карта на прогон).
                     modSitesFrom = value;
                     break;
+                case "watchhediff":
+                    Patch_HediffSeverityWatch.Def = value.Length > 0 ? value : null;
+                    break;
                 case "ringstack":
                     if (int.TryParse(value, out int rs)) RandRing.StackThings.Add(rs);
                     break;
