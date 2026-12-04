@@ -137,6 +137,14 @@ public static class RandRing
         return "по кольцам вещь с разным числом вызовов не найдена";
     }
 
+    /// <summary>Строка-пометка в журнал стеков (диагностика выбора склада и т. п.), только для вещей из StackThings.</summary>
+    public static void Note(int thing, string text)
+    {
+        if (StackThings.Count == 0 || !StackThings.Contains(thing)) return;
+        if (stacks.Count >= StackCap) stacks.Dequeue();
+        stacks.Enqueue(curTick + ";" + thing + ";note;" + text);
+    }
+
     /// <summary>Стеки вызовов Rand вещей StackThings с тика sinceTick: «тик;счётчик;вызов &lt; вызывающий …».</summary>
     public static string DumpStacks(int sinceTick)
     {
