@@ -272,6 +272,7 @@ public static class BugReport
     /// <summary>Расхождение замечено сервером: отчёт с разбором хеша и списками вещей — у себя и на сервер, не чаще раза в 5 минут.</summary>
     public static void OnDesync(int tick)
     {
+        LogArchive.OnDesync(tick); // журнал — при каждом расхождении, даже если отчёт пропущен (не чаще раза в 5 минут)
         if ((DateTime.UtcNow - lastAuto).TotalMinutes < 5)
         {
             return;
@@ -313,7 +314,7 @@ public static class BugReport
         return sb.ToString();
     }
 
-    private static string PlayerLogPath()
+    internal static string PlayerLogPath()
     {
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string lowPath = Path.Combine(Path.GetDirectoryName(local) ?? local, "LocalLow", "Ludeon Studios", "RimWorld by Ludeon Studios", "Logs", "Player.log");
