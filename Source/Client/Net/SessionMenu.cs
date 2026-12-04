@@ -175,6 +175,9 @@ internal static class SteamInvite
             () => { _pendingHost = host; GenScene.GoToMainMenu(); }, destructive: true, null, WindowLayer.Super));
     }
 
+    /// <summary>SteamID хоста из rich presence «connect» друга (он открыл сессию); 0 — не открыл.</summary>
+    internal static ulong HostOf(string? connect) => Parse(connect);
+
     private static ulong Parse(string? text)
     {
         if (string.IsNullOrEmpty(text)) return 0;
