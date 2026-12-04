@@ -15,15 +15,18 @@ namespace RWMLWC.Client.SessionView;
 /// </list>
 /// Папка — в данных игры по умолчанию (рядом с Logs), хранится не больше 40 архивов и 600 МБ, старые удаляются.
 /// </summary>
-[StaticConstructorOnStartup]
 internal static class LogArchive
 {
+    private static bool previousDone;
     private const int MaxFiles = 40;
     private const long MaxBytes = 600L * 1024 * 1024;
     private const long MaxLogBytes = 64L * 1024 * 1024;
 
-    static LogArchive()
+    /// <summary>Как можно раньше при запуске (конструктор мода): журнал прошлого запуска, пока его не сдвинул следующий.</summary>
+    public static void ArchivePrevious()
     {
+        if (previousDone) return;
+        previousDone = true;
         try
         {
             string prev = Path.Combine(Path.GetDirectoryName(BugReport.PlayerLogPath()) ?? "", "Player-prev.log");

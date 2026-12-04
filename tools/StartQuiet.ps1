@@ -125,3 +125,34 @@ function Show-GameQuiet($Process, [int]$TimeoutSec = 90) {
     }
     return $false
 }
+
+
+# Журналы обычной игры (не тестовой копии) — в архив RWMLWC\logs до запуска тестовых копий: копии пишут в тот же
+# Player.log, и журнал сессии игрока с десинком пропадал (04.12).
+function Save-PlayerLogsBeforeTest([string]$Data) {
+    $logs = Join-Path $Data 'Logs'
+    $arch = Join-Path $Data 'RWMLWC\logs'
+    foreach ($n in @('Player.log', 'Player-prev.log')) {
+        $p = Join-Path $logs $n
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        try {
+            $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite, Delete')
+            $sr = New-Object IO.StreamReader($fs)
+            $head = @(); for ($i = 0; $i -lt 8; $i++) { $l = $sr.ReadLine(); if ($l -eq $null) { break }; $head += $l }
+            $fs.Position = 0
+            if (($head -join "`n") -match '-savedatafolder') { $sr.Dispose(); continue }   # журнал тестовой копии
+            $stamp = (Get-Item -LiteralPath $p).LastWriteTime.ToString('yyyyMMdd-HHmmss')
+            $m = [regex]::Match(($head -join "`n"), 'Started:\s+(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})')
+            if ($m.Success) { $stamp = "$($m.Groups[1])$($m.Groups[2])$($m.Groups[3])-$($m.Groups[4])$($m.Groups[5])$($m.Groups[6])" }
+            New-Item -ItemType Directory -Force -Path $arch | Out-Null
+            $zip = Join-Path $arch "game-$stamp.zip"
+            if (Test-Path -LiteralPath $zip) { $sr.Dispose(); continue }
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $out = [IO.File]::Open($zip, 'Create')
+            $za = New-Object IO.Compression.ZipArchive($out, [IO.Compression.ZipArchiveMode]::Create)
+            $entry = $za.CreateEntry('Player.log')
+            $es = $entry.Open(); $fs.CopyTo($es); $es.Dispose(); $za.Dispose(); $out.Dispose(); $sr.Dispose()
+            Write-Host "player log saved before the test: $zip"
+        } catch { Write-Host "player log not saved: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+}

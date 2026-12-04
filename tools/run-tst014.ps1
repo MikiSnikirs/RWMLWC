@@ -66,6 +66,8 @@ if (-not (Get-Process steam -ErrorAction SilentlyContinue)) {
 }
 
 $data = Join-Path $env:USERPROFILE 'AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios'
+. (Join-Path $PSScriptRoot 'StartQuiet.ps1')
+Save-PlayerLogsBeforeTest $data
 if (-not $Save) {
     # Default test save name, spelled by character codes to keep this file ASCII.
     $Save = (-join [char[]](0x41F, 0x43E, 0x441, 0x435, 0x43B, 0x435, 0x43D, 0x438, 0x435)) + '5'

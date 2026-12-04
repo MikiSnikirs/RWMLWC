@@ -20,6 +20,8 @@ public sealed class RwmlwcMod : Mod
 
     public RwmlwcMod(ModContentPack content) : base(content)
     {
+        // Сразу: журнал прошлого запуска, пока его не сдвинул следующий запуск (тестовые копии стартуют подряд).
+        RWMLWC.Client.SessionView.LogArchive.ArchivePrevious();
         Settings = GetSettings<RwmlwcSettings>();
         HarmonyInstance = new Harmony(ProtocolInfo.ModId);
         // До своих патчей: если CE упал при загрузке на 1.7, он перезагружается здесь (Compat/CombatExtendedWaylithFix).
