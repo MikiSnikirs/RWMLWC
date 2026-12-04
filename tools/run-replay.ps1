@@ -28,6 +28,7 @@ $ErrorActionPreference = 'Stop'
 $game = [Environment]::GetEnvironmentVariable('RIMWORLD_DIR', 'User')
 $exe = Join-Path $game 'RimWorld.exe'
 $data = Join-Path $env:USERPROFILE 'AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios'
+Save-PlayerLogsBeforeTest $data
 $dir = Join-Path $env:LOCALAPPDATA "RWMLWC-test\$Name"
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $dir 'RWMLWC') | Out-Null
