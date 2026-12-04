@@ -251,7 +251,9 @@ public class SessionTests
         wrong.Send(new SpeedRequestMessage { Speed = 1 });
         s.Pump();
         Assert.False(wrong.IsOpen);
-        s.Advance(TimeSpan.FromSeconds(11));
+        s.Advance(TimeSpan.FromSeconds(59));
+        Assert.True(silent.IsOpen); // Hello ждём 60 с (игра со сборкой модов после загрузки долго не отрисовывает кадры)
+        s.Advance(TimeSpan.FromSeconds(2));
         Assert.False(silent.IsOpen);
         Assert.Empty(s.Players);
     }

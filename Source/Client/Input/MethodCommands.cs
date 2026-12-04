@@ -149,9 +149,10 @@ public static class MethodCommands
         UiMethod(typeof(MechanitorControlGroup), nameof(MechanitorControlGroup.Assign));
         // Режим группы (кнопка группы на панели механитора: работа, подзарядка, сопровождение…). Игра 04.12: менялся
         // только у нажавшего — у другого игрока транспортные дроны шли работать или стояли, десинки с Mech_Lifter.
-        UiMethod(typeof(MechanitorControlGroup), nameof(MechanitorControlGroup.SetWorkMode), PermissionLevel.Full, new[] { typeof(MechWorkModeDef) });
+        // Сам SetWorkMode(def) JIT встраивает в лямбду меню — меню подменено на UiGapSync.SetMechWorkMode (ниже).
         // Свои действия RWMLWC для окон, где игра меняет состояние прямо в интерфейсе (UiGapSync).
         Method(typeof(UiGapSync), nameof(UiGapSync.SetRewardPrefs));
+        Method(typeof(UiGapSync), nameof(UiGapSync.SetMechWorkMode));
         Method(typeof(UiGapSync), nameof(UiGapSync.SetStoryteller));
         Method(typeof(UiGapSync), nameof(UiGapSync.CaravanEquip));
         Method(typeof(UiGapSync), nameof(UiGapSync.CaravanToInventory));

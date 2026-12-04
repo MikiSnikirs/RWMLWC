@@ -5371,7 +5371,9 @@ public static class TestAutomation
         }
         MechWorkModeDef target = g.WorkMode == MechWorkModeDefOf.Recharge ? MechWorkModeDefOf.Work : MechWorkModeDefOf.Recharge;
         FloatMenuOption? opt = MechanitorControlGroupGizmo.GetWorkModeOptions(g).FirstOrDefault(o => o.Label == target.LabelCap.ToString());
-        opt?.action?.Invoke();
+        MethodCommands.ForceUi = true; // меню кнопки — из OnGUI; тест зовёт из кадра
+        try { opt?.action?.Invoke(); }
+        finally { MethodCommands.ForceUi = false; }
         Note($"mechmode: chose {target.defName} (option {(opt != null ? "found" : "missing")}) at tick {Find.TickManager.TicksGame}, local now {g.WorkMode.defName}");
     }
 

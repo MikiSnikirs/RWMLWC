@@ -57,6 +57,7 @@ public static class ValueCodec
     private const byte KDesignation = 37;
     private const byte KControlGroup = 38;
     private const byte KPlan = 39; // план карты (1.6+): номер плана — кнопки плана, выделение автора (03.12)
+    private const byte KGlobalTarget = 40; // цель на карте мира или карте (режим группы механоидов «сопровождение», 04.12)
 
     // Чей это фильтр: зоны-склада, вещи с настройками хранения, счёта, политики.
     private const byte OwnerZone = 1;
@@ -196,6 +197,14 @@ public static class ValueCodec
                 w.WriteByte(KIntRange);
                 w.WriteInt32(intRange.min);
                 w.WriteInt32(intRange.max);
+                break;
+            case RimWorld.Planet.GlobalTargetInfo gt:
+                w.WriteByte(KGlobalTarget);
+                if (!gt.IsValid) { w.WriteByte(0); break; }
+                if (gt.HasThing) { w.WriteByte(1); Write(w, gt.Thing); break; }
+                if (gt.HasWorldObject) { w.WriteByte(2); w.WriteInt32(gt.WorldObject.ID); break; }
+                if (gt.Map != null) { w.WriteByte(3); w.WriteInt32(gt.Map.uniqueID); w.WriteInt32(gt.Cell.x); w.WriteInt32(gt.Cell.z); break; }
+                w.WriteByte(4); w.WriteInt32(gt.Tile.tileId); w.WriteInt32(gt.Tile.Layer?.LayerID ?? 0);
                 break;
             case FloatRange floatRange:
                 w.WriteByte(KFloatRange);
@@ -364,6 +373,34 @@ public static class ValueCodec
             {
                 int min = r.ReadInt32();
                 return new IntRange(min, r.ReadInt32());
+            }
+            case KGlobalTarget:
+            {
+                switch (r.ReadByte())
+                {
+                    case 0: return RimWorld.Planet.GlobalTargetInfo.Invalid;
+                    case 1: return Read(ref r, map) is Thing t ? new RimWorld.Planet.GlobalTargetInfo(t) : RimWorld.Planet.GlobalTargetInfo.Invalid;
+                    case 2:
+                    {
+                        int id = r.ReadInt32();
+                        RimWorld.Planet.WorldObject? wo = Find.WorldObjects.AllWorldObjects.FirstOrDefault(o => o.ID == id);
+                        return wo != null ? new RimWorld.Planet.GlobalTargetInfo(wo) : RimWorld.Planet.GlobalTargetInfo.Invalid;
+                    }
+                    case 3:
+                    {
+                        int mapId = r.ReadInt32();
+                        int x = r.ReadInt32();
+                        int z = r.ReadInt32();
+                        Map? m = Find.Maps.FirstOrDefault(mm => mm.uniqueID == mapId);
+                        return m != null ? new RimWorld.Planet.GlobalTargetInfo(new IntVec3(x, 0, z), m) : RimWorld.Planet.GlobalTargetInfo.Invalid;
+                    }
+                    default:
+                    {
+                        int tile = r.ReadInt32();
+                        int layer = r.ReadInt32();
+                        return new RimWorld.Planet.GlobalTargetInfo(new RimWorld.Planet.PlanetTile(tile, layer));
+                    }
+                }
             }
             case KFloatRange:
             {

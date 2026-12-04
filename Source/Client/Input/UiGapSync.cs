@@ -21,6 +21,20 @@ public static class UiGapSync
 {
     private static bool IsAuthor => CommandBus.CurrentPlayerId == LockstepClient.PlayerId;
 
+    // ---------- режим группы механоидов (меню кнопки группы) ----------
+
+    /// <summary>
+    /// Режим группы. Меню кнопки группы (MechanitorControlGroupGizmo.GetWorkModeOptions) зовёт короткую
+    /// SetWorkMode(def), которую JIT встраивает в лямбду меню — перехват на ней не срабатывает (прогон 04.12). Поэтому
+    /// действия меню подменяются вызовом этого метода (Patch_MechWorkModeOptions), а он уходит командой.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static void SetMechWorkMode(MechanitorControlGroup group, MechWorkModeDef mode)
+    {
+        group.SetWorkMode(mode);
+        TestAutomation.Note($"uigap: mech group {group.Index} mode {mode.defName}");
+    }
+
     // ---------- предпочтения наград (Dialog_RewardPrefsConfig) ----------
 
     public static void SetRewardPrefs(Faction faction, bool royalFavor, bool goodwill)
@@ -441,4 +455,38 @@ internal static class Patch_Faction_AllegianceColor
 internal static class Patch_IdeoReform_Apply
 {
     private static bool Prefix(Ideo ideo, Ideo newIdeo) => !CommandBus.CaptureActive || UiGapSync.CaptureReform(ideo, newIdeo);
+}
+
+/// <summary>
+/// Пункт меню кнопки группы механоидов (лямбда в MechanitorControlGroupGizmo.GetWorkModeOptions: controlGroup.SetWorkMode(wm)).
+/// Перехват на самой SetWorkMode и подмена меню не срабатывали — JIT встраивает их в вызывающий код (прогоны 04.12);
+/// лямбду зовут через делегат, её встроить нельзя. В сессии из интерфейса — вместо неё UiGapSync.SetMechWorkMode (команда).
+/// </summary>
+[HarmonyPatch]
+internal static class Patch_MechWorkModeOption
+{
+    private static MethodBase? TargetMethod()
+    {
+        foreach (Type t in typeof(MechanitorControlGroupGizmo).GetNestedTypes(AccessTools.all))
+        {
+            if (AccessTools.Field(t, "wm") == null) continue;
+            MethodInfo? m = t.GetMethods(AccessTools.all).FirstOrDefault(x => x.Name.Contains("GetWorkModeOptions") && x.GetParameters().Length == 0);
+            if (m != null) return m;
+        }
+        Log.Warning("[RWMLWC] механоиды: не найден пункт меню режима группы — режим не синхронизируется");
+        return null;
+    }
+
+    private static bool Prepare() => TargetMethod() != null;
+
+    private static bool Prefix(object __instance)
+    {
+        if (!LockstepClient.InSession || !CommandBus.CaptureActive) return true;
+        Traverse t = Traverse.Create(__instance);
+        MechWorkModeDef? mode = t.Field("wm").GetValue<MechWorkModeDef>();
+        MechanitorControlGroup? group = t.Field("CS$<>8__locals1").Field("controlGroup").GetValue<MechanitorControlGroup>();
+        if (mode == null || group == null) return true;
+        UiGapSync.SetMechWorkMode(group, mode);
+        return false;
+    }
 }
