@@ -43,6 +43,19 @@ internal static class DefSanity
                           ? "Переместите эти моды в списке модов ниже Core и всех DLC (или нажмите автосортировку) и перезапустите игру."
                           : "Вероятно, мод сломан или не подходит к этой версии игры: обновите или отключите его.") +
                       "\n\nПодробности — в журнале игры, строка [RWMLWC].";
-        LongEventHandler.ExecuteWhenFinished(() => Find.WindowStack?.Add(new Dialog_MessageBox(text, title: "RWMLWC: моды сломают загрузку мира")));
+        // Окно — с первого кадра главного меню: добавленное при загрузке (ExecuteWhenFinished) терялось — меню
+        // открывается уже после, и окна не было видно (проверка 04.12).
+        pendingText = text;
+    }
+
+    private static string? pendingText;
+
+    /// <summary>Раз в кадр главного меню (список пунктов меню): показать окно, если есть что показать.</summary>
+    internal static void EntryFrame()
+    {
+        if (pendingText == null || LongEventHandler.AnyEventNowOrWaiting) return;
+        string text = pendingText;
+        pendingText = null;
+        Find.WindowStack.Add(new Dialog_MessageBox(text, title: "RWMLWC: моды сломают загрузку мира"));
     }
 }

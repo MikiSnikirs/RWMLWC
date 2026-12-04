@@ -89,9 +89,9 @@ public class Dialog_NetworkGame : RWMLWC.Client.SessionView.ModWindow
         float top = inRect.y + 42f;
         var side = new Rect(inRect.x, top, 190f, inRect.height - 42f);
         float y = side.y;
-        TabButton(ref y, side, Tab.Friends, "Друзья в Steam", "Подключиться к другу, который открыл игру");
-        TabButton(ref y, side, Tab.Server, "Сервер", "Выделенный сервер или игра по коду подключения");
-        TabButton(ref y, side, Tab.Host, "Создать игру", "Открыть свою игру для друзей");
+        TabButton(ref y, side, Tab.Friends, "Друзья в Steam", "К другу, открывшему игру");
+        TabButton(ref y, side, Tab.Server, "Сервер", "По коду подключения");
+        TabButton(ref y, side, Tab.Host, "Создать игру", "Открыть свою игру");
 
         var body = new Rect(side.xMax + 14f, top, inRect.width - side.width - 14f, inRect.height - 42f);
         Widgets.DrawBoxSolid(new Rect(side.xMax + 6f, top, 1f, body.height), new Color(1f, 1f, 1f, 0.15f));
@@ -170,14 +170,14 @@ public class Dialog_NetworkGame : RWMLWC.Client.SessionView.ModWindow
 
         // По SteamID вручную и пароль.
         y = body.yMax - bottomH + 8f;
-        Widgets.Label(new Rect(body.x, y, 210f, 24f), "SteamID64 или ссылка на профиль:");
-        _steamInput = Widgets.TextField(new Rect(body.x + 214f, y, body.width - 214f - 134f, 24f), _steamInput);
+        Widgets.Label(new Rect(body.x, y + 2f, 170f, 24f), "SteamID или ссылка:");
+        _steamInput = Widgets.TextField(new Rect(body.x + 174f, y, body.width - 174f - 134f, 24f), _steamInput);
         bool valid = SteamJoin.TryParseSteamId(_steamInput, out ulong id);
         if (Widgets.ButtonText(new Rect(body.xMax - 128f, y, 128f, 24f), "Подключиться", active: valid) && valid)
             JoinSteam(id, _steamPassword);
         y += 30f;
-        Widgets.Label(new Rect(body.x, y, 210f, 24f), "Пароль (если хост задал):");
-        _steamPassword = Widgets.TextField(new Rect(body.x + 214f, y, body.width - 214f - 134f, 24f), _steamPassword);
+        Widgets.Label(new Rect(body.x, y + 2f, 170f, 24f), "Пароль хоста:");
+        _steamPassword = Widgets.TextField(new Rect(body.x + 174f, y, body.width - 174f - 134f, 24f), _steamPassword);
         if (_steamInput.Length > 0 && !valid)
         {
             GUI.color = new Color(1f, 0.6f, 0.5f);
@@ -267,13 +267,12 @@ public class Dialog_NetworkGame : RWMLWC.Client.SessionView.ModWindow
             NetworkGameMenu.HostAfterLoad = true;
             Find.WindowStack.Add(new Page_SelectScenario());
         }
-        list.Gap(14f);
-        Widgets.DrawLineHorizontal(body.x, body.y + list.CurHeight, body.width);
-        list.Gap(8f);
+        list.Gap(10f);
+        list.GapLine(12f);
         list.Label("Настройки сессии");
         HostField(list, "Пароль (пусто — без пароля):", ref _hostPassword);
         HostField(list, "Игроков одновременно:", ref _hostMaxPlayers);
-        HostField(list, "Порт для подключения по коду (0 — только Steam):", ref _hostPort);
+        HostField(list, "Порт для кода (0 — только Steam):", ref _hostPort);
         GUI.color = Color.gray;
         Text.Font = GameFont.Tiny;
         list.Label("Порт нужен для игры в локальной сети или без Steam; через интернет — с пробросом этого порта (UDP и TCP) на роутере. Остальные настройки — в файле RWMLWC/host.txt.");

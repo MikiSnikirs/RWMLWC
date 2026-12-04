@@ -74,6 +74,7 @@ internal static class Patch_OptionListing_SessionMenu
         {
             NetworkGameMenu.EntryFrame();
             JoinMemory.EntryFrame();
+            RWMLWC.Client.Sim.DefSanity.EntryFrame();
         }
         SessionMenu.AddOptions(optList);
     }
