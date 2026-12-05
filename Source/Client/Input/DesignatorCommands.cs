@@ -453,21 +453,27 @@ internal static class Patch_DesignatorManager_Deselect
     private static bool Prefix() => !CommandBus.ExecutingRemote;
 }
 
-[HarmonyPatch]
+/// <summary>
+/// Сообщение из чужой команды не показывается и не звучит, но в архив (Find.Archive — сохраняется, входит в хеш
+/// мира) записывается у всех, как у автора. Раньше глушился весь вызов: сообщение «торговец дал задание»
+/// (TraderQuest) было в архиве только у автора — архив 204/205 в прогоне tradejoin6 05.12. Перегрузки с текстом
+/// исполняются у всех (номер сообщения берётся одинаково), перехват — на последней, Message(Message, bool).
+/// </summary>
+[HarmonyPatch(typeof(Messages), nameof(Messages.Message), new[] { typeof(Verse.Message), typeof(bool) })]
 internal static class Patch_Messages_Message
 {
-    private static IEnumerable<MethodBase> TargetMethods()
+    private static bool Prefix(Verse.Message msg, bool historical)
     {
-        foreach (MethodInfo method in typeof(Messages).GetMethods(BindingFlags.Static | BindingFlags.Public))
+        if (!CommandBus.ExecutingRemote)
         {
-            if (method.Name == nameof(Messages.Message))
-            {
-                yield return method;
-            }
+            return true;
         }
+        if (historical && msg != null && Find.Archive != null)
+        {
+            Find.Archive.Add(msg);
+        }
+        return false;
     }
-
-    private static bool Prefix() => !CommandBus.ExecutingRemote;
 }
 
 [HarmonyPatch(typeof(Verse.Sound.SoundStarter), nameof(Verse.Sound.SoundStarter.PlayOneShotOnCamera))]
