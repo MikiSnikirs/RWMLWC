@@ -2,6 +2,11 @@
 
 Пишет только агент B. Новые записи сверху. Правила — `AGENTS.md`, раздел «Журналы».
 
+## 2026-12-05 17:44 МСК — Агент B — подвисания при заданиях: поиск клеток мира снова параллельный (по кускам)
+
+- Замер (сценарий questtime из ветки `b/questtime`, снимок игрока 6474164, сборка игрока, 1 клиент): однопоточный `FastTileFinder.Query` (`Patch_FastTileFinder_Query_SingleBatch`) против ванильного параллельного — GiveQuest_Random: поиск 635 мс/21 против 126 мс; ProblemCauser 229 против 52; RKCS_HollowRaidCommission 109 против 4; RotR_MeteorShower 77 против 6.
+- **`Sim/FastTileFinderChunked.cs`**: в сессии клетки делятся на непрерывные куски, каждый — своё задание ComputeQueryJob одним потоком (свои 50 мест), куски параллельно, результаты склеиваются по порядку кусков, первые 50 — тот же список, что у однопоточного поиска, при любом числе ядер. Старый транспилер остаётся запасным путём (при ошибке — однопоточный, результат тот же).
+- **Проверка**: questtime4 (2 клиента, `tilecheck=1` — каждый запрос повторяется однопоточным): 17/17 списков совпали у обоих, хеши 1009/1009. questtime5 (1 клиент, без сверки): GiveQuest_Random 1489 → 914 мс, ProblemCauser 439 → 243, AncientComplex 456 → 327, DistressCall 70 → 18, RKCS 110 → 6, RotR 80 → 7. Остаток — ваниль: QuestNode_GetMap.TestRunInt ~10 мс × 30, GetLargestClearArea ~250 мс, TryFindPassableTileWithTraversalDistance ~150–180 мс.
 ## 2026-12-05 17:15 МСК — Агент B — DMS Renegade Clan: переполнение при генерации групп; архив сообщений из чужих команд
 
 - **DMS Renegade Clan** (`DMSRC.Patch_Enhance`, постфикс `PawnGroupMakerUtility.GeneratePawns`): зерно после каждой пешки — `checked(p.GetHashCode() + LabelNoCount.GetHashCode())`, сумма часто выходит за int → `OverflowException`, группа (караван торговцев, гости, рейд) не создаётся; ошибка есть в Player.log игроков. Правка `Compat/DmsRenegadeEnhanceFix.cs` (транспилер MoveNext итератора): `add.ovf` → `add`, хеш подписи → `GenText.StableStringHash`. Без мода не ставится.
