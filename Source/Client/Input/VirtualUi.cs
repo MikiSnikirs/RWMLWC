@@ -59,8 +59,12 @@ public static class VirtualUi
     {
         if (!CommandBus.Executing && MapRandContext.InTick && window is RimWorld.Dialog_Trade && LockstepClient.InSession)
         {
-            // Колонист дошёл до торговца: окно — только тому, кто отдал приказ (склад у всех создан одинаково).
-            return RWMLWC.Client.World.OrderedBy.ShowTickTrade();
+            // Колонист дошёл до торговца: окно — тому, кто отдал приказ (склад у всех создан одинаково); остальным —
+            // приглашение присоединиться (общее окно).
+            bool show = RWMLWC.Client.World.OrderedBy.ShowTickTrade();
+            Pawn? negotiator = RimWorld.TradeSession.playerNegotiator;
+            int author = negotiator != null ? RWMLWC.Client.World.OrderedBy.Get(negotiator) : 0;
+            return SharedWindows.RegisterTickTrade(window, author) || show;
         }
         if (!CommandBus.Executing)
         {

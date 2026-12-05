@@ -21,7 +21,9 @@ namespace RWMLWC.Client.Input;
 ///  - кнопки подтверждения и ползунка — командой: у всех исполняется действие кнопки их собственного окна;
 ///  - «Принять» в окнах со списком уже идёт командой (разделить, переформировать, сформировать караван);
 ///  - закрыл автор — окно закрывается у всех; закрыл присоединившийся — только у него (можно вернуться).
-/// Окно торговли сюда не входит: торговля в сессии — T-036.
+/// Окно торговли (жалоба 05.12 «второй игрок не может присоединиться к торговле») тоже общее: присоединившийся видит
+/// тот же склад торговца, количества расходятся командой по номеру вещи, «Принять» у любого уходит командой сделки
+/// (TradeCommands), после сделки окно закрывается у всех.
 /// </summary>
 public static class SharedWindows
 {
@@ -39,6 +41,8 @@ public static class SharedWindows
         public FieldInfo? transferablesField;
         public Action?[] buttons = new Action?[5]; // A, B, C, принять (Enter), отмена (Esc)
         public Action<int>? slider;
+        /// <summary>Окно торговли: с кем торгуют (TradeSession.trader на момент открытия).</summary>
+        public ITrader? trader;
         public bool closed;
         public bool shownHere;
         /// <summary>Этот игрок видел приглашение и закрыл его (или окно) — колокольчик ради этой записи больше не зовёт.</summary>
@@ -90,7 +94,7 @@ public static class SharedWindows
     /// автор не присылал «закрыто», и приглашение «в общее окно» висело у остальных до перезагрузки (жалоба 03.12).
     /// </summary>
     private static bool Supported(Window window) =>
-        (window is Dialog_MessageBox box && HasAnyAction(box)) || window is Dialog_Slider || (!(window is Dialog_Trade) && TransferablesFieldOf(window) != null);
+        (window is Dialog_MessageBox box && HasAnyAction(box)) || window is Dialog_Slider || window is Dialog_Trade || TransferablesFieldOf(window) != null;
 
     private static bool HasAnyAction(Dialog_MessageBox box) =>
         box.buttonAAction != null || box.buttonBAction != null || box.buttonCAction != null || box.acceptAction != null || box.cancelAction != null;
@@ -104,8 +108,25 @@ public static class SharedWindows
         {
             return null;
         }
+        return Add(window, CommandBus.CurrentPlayerId);
+    }
+
+    /// <summary>
+    /// Окно торговли, открытое в тике (колонист дошёл до торговца): у всех под одним номером. Автор — кто отдал
+    /// приказ (0 — неизвестно, тогда окно видно всем). Возвращает, показывать ли окно здесь.
+    /// </summary>
+    public static bool RegisterTickTrade(Window window, int author)
+    {
+        if (!LockstepClient.InSession)
+        {
+            return true;
+        }
+        return Add(window, author) || author == 0;
+    }
+
+    private static bool Add(Window window, int author)
+    {
         EnsureGame();
-        int author = CommandBus.CurrentPlayerId;
         int serial = (nextSerial.TryGetValue(author, out int s) ? s : 0) + 1;
         nextSerial[author] = serial;
         Entry e = new Entry
@@ -115,6 +136,7 @@ public static class SharedWindows
             window = window,
             mapId = MapRandContext.Current?.uniqueID ?? -1,
             transferablesField = TransferablesFieldOf(window),
+            trader = window is Dialog_Trade ? TradeSession.trader : null,
         };
         if (window is Dialog_MessageBox box)
         {
@@ -136,7 +158,7 @@ public static class SharedWindows
             SliderAction.SetValue(slider, (Action<int>)(v => SendSlider(e, v)));
         }
         entries[(author, serial)] = e;
-        bool own = author == LockstepClient.PlayerId;
+        bool own = author == LockstepClient.PlayerId || author == 0;
         e.shownHere = own;
         TestAutomation.Note($"shared window: {WindowName(window)} #{author}.{serial} opened by player {author}{(own ? " (here)" : ", can join")}");
         return own;
@@ -147,6 +169,13 @@ public static class SharedWindows
     {
         if (e.closed || e.shownHere)
         {
+            return;
+        }
+        if (e.window is Dialog_Trade && (TradeSession.deal == null || !ReferenceEquals(TradeSession.trader, e.trader)))
+        {
+            // Торговая сессия у клиента одна: её заняла другая торговля (своя) — к этой уже не присоединиться.
+            Messages.Message("RWMLWC: эта торговля уже недоступна здесь — откройте торговлю сами", MessageTypeDefOf.RejectInput, false);
+            e.dismissed = true;
             return;
         }
         e.shownHere = true;
@@ -203,6 +232,35 @@ public static class SharedWindows
             Send(w);
             return;
         }
+    }
+
+    /// <summary>Из сеттера количества в окне торговли: окно общее и видно здесь — значение уходит всем.</summary>
+    internal static void OnTradeCountSet(Tradeable t, int value)
+    {
+        if (applying || CommandBus.Executing || MapRandContext.InTick || !LockstepClient.InSession || t.IsCurrency
+            || !t.HasAnyThing || value == t.CountToTransfer || TradeSession.deal == null)
+        {
+            return;
+        }
+        foreach (Entry e in entries.Values)
+        {
+            if (e.closed || !e.shownHere || !(e.window is Dialog_Trade) || !ReferenceEquals(e.trader, TradeSession.trader)
+                || !TradeSession.deal.AllTradeables.Contains(t))
+            {
+                continue;
+            }
+            PacketWriter w = Begin(e, OpCount);
+            w.WriteInt32(t.AnyThing.thingIDNumber);
+            w.WriteInt32(value);
+            Send(w);
+            return;
+        }
+    }
+
+    /// <summary>Сделка с этим торговцем исполнена командой: окна этой торговли закрываются у всех.</summary>
+    public static void CloseTrade(ITrader trader)
+    {
+        CloseMatching(w => w is Dialog_Trade && entries.Values.Any(e => ReferenceEquals(e.window, w) && ReferenceEquals(e.trader, trader)));
     }
 
     /// <summary>Из Window.PostClose: автор закрыл — у всех; присоединившийся — только у себя.</summary>
@@ -302,6 +360,11 @@ public static class SharedWindows
 
     private static void ApplyCounts(Entry e)
     {
+        if (e.window is Dialog_Trade)
+        {
+            ApplyTradeCounts(e);
+            return;
+        }
         if (e.Transferables is not List<TransferableOneWay> list)
         {
             return;
@@ -317,6 +380,33 @@ public static class SharedWindows
                     t.AdjustTo(kv.Value);
                 }
             }
+        }
+        finally
+        {
+            applying = false;
+        }
+    }
+
+    private static void ApplyTradeCounts(Entry e)
+    {
+        TradeDeal? deal = TradeSession.deal;
+        if (deal == null || !ReferenceEquals(TradeSession.trader, e.trader) || e.counts.Count == 0)
+        {
+            return;
+        }
+        applying = true;
+        try
+        {
+            foreach (KeyValuePair<int, int> kv in e.counts)
+            {
+                Tradeable? t = deal.AllTradeables.FirstOrDefault(x => !x.IsCurrency
+                    && (x.thingsColony.Any(th => th.thingIDNumber == kv.Key) || x.thingsTrader.Any(th => th.thingIDNumber == kv.Key)));
+                if (t != null && t.CountToTransfer != kv.Value)
+                {
+                    t.ForceTo(kv.Value);
+                }
+            }
+            deal.UpdateCurrencyCount();
         }
         finally
         {
@@ -356,6 +446,7 @@ public static class SharedWindows
         Dialog_FormCaravan => "Караван",
         Dialog_MessageBox => "Подтверждение",
         Dialog_Slider => "Количество",
+        Dialog_Trade => "Торговля",
         _ => w.GetType().Name,
     };
 
@@ -436,6 +527,15 @@ internal static class Patch_TransferableOneWay_CountToTransfer
     private static void Prefix(TransferableOneWay __instance, int value)
     {
         SharedWindows.OnCountSet(__instance, value);
+    }
+}
+
+[HarmonyPatch(typeof(Tradeable), nameof(Tradeable.CountToTransfer), MethodType.Setter)]
+internal static class Patch_Tradeable_CountToTransfer
+{
+    private static void Prefix(Tradeable __instance, int value)
+    {
+        SharedWindows.OnTradeCountSet(__instance, value);
     }
 }
 

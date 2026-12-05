@@ -22,6 +22,7 @@ namespace RWMLWC.Client.World;
 public static class TradeCommands
 {
     internal const byte OpTrade = 17;
+    internal const byte OpTraderQuest = 27;
 
     private const byte KindPawn = 1;
     private const byte KindSettlement = 2;
@@ -169,6 +170,7 @@ public static class TradeCommands
             }
             bool ok = TradeSession.deal.TryExecute(out bool traded);
             negotiator.GetCaravan()?.RecacheInventory();
+            RWMLWC.Client.Input.SharedWindows.CloseTrade(trader);
             TestAutomation.Note($"trade: executed by player {CommandBus.CurrentPlayerId}: {applied}/{lines.Count} lines, ok {ok}, traded {traded}");
         }
         finally
@@ -185,6 +187,57 @@ public static class TradeCommands
                 TradeSession.Close();
             }
         }
+    }
+}
+
+/// <summary>
+/// Задание от торговца (Odyssey): игра выдаёт его в Dialog_Trade.Close — у того, кто видел окно, вне тика. Задание
+/// создаёт место на карте мира (ClaimableSite), и номер ему давался из ряда интерфейса только у этого игрока —
+/// десинки 05.12 17:39 и 17:45 (лишний объект мира -18116/-18121 у одного игрока). В сессии вне тика и команды
+/// выдача уходит командой и исполняется у всех.
+/// </summary>
+public static class TraderQuest
+{
+    internal static void Send(Pawn trader, Pawn negotiator)
+    {
+        Map? map = trader.MapHeld ?? negotiator.MapHeld ?? Find.CurrentMap;
+        PacketWriter w = CommandBus.Begin(map);
+        w.WriteByte(TradeCommands.OpTraderQuest);
+        w.WriteInt32(trader.thingIDNumber);
+        w.WriteInt32(negotiator.thingIDNumber);
+        LockstepClient.SendCommand(ProtocolIds.WorldMapId, CommandKinds.WorldAction, PermissionLevel.Full, w.ToArray());
+        TestAutomation.Note($"trade: trader quest sent, trader {trader.thingIDNumber}, negotiator {negotiator.thingIDNumber}");
+    }
+
+    public static void Execute(ref PacketReader r)
+    {
+        Pawn? trader = ValueCodec.FindPawnAnywhere(r.ReadInt32());
+        Pawn? negotiator = ValueCodec.FindPawnAnywhere(r.ReadInt32());
+        if (trader?.mindState == null || negotiator == null || !trader.mindState.hasQuest)
+        {
+            TestAutomation.Note("trade: trader quest dropped (no trader, negotiator or quest)");
+            return;
+        }
+        MapRandContext.Enter(negotiator.MapHeld ?? trader.MapHeld);
+        TradeUtility.ReceiveQuestFromTrader(trader, negotiator);
+        TestAutomation.Note($"trade: trader quest given by player {CommandBus.CurrentPlayerId}");
+    }
+}
+
+[HarmonyPatch(typeof(TradeUtility), nameof(TradeUtility.ReceiveQuestFromTrader))]
+internal static class Patch_TradeUtility_ReceiveQuestFromTrader
+{
+    private static bool Prefix(Pawn trader, Pawn negotiator)
+    {
+        if (!LockstepClient.InSession || CommandBus.Executing || MapRandContext.InTick)
+        {
+            return true;
+        }
+        if (trader != null && negotiator != null && trader.mindState?.hasQuest == true)
+        {
+            TraderQuest.Send(trader, negotiator);
+        }
+        return false;
     }
 }
 
@@ -256,15 +309,18 @@ internal static class Patch_TradeDeal_TryExecute
     }
 }
 
-/// <summary>В сессии окно торговли не ставит игру на паузу всем: торгует один, остальные играют.</summary>
+/// <summary>
+/// В сессии окно торговли не ставит игру на паузу всем: торгует один, остальные играют. Исключение — торговля
+/// караваном в поселении (просьба 05.12): пока окно открыто, пауза у всех, как в одиночной игре.
+/// </summary>
 [HarmonyPatch(typeof(Dialog_Trade), MethodType.Constructor, new[] { typeof(Pawn), typeof(ITrader), typeof(bool) })]
 internal static class Patch_Dialog_Trade_NoPause
 {
-    private static void Postfix(Dialog_Trade __instance)
+    private static void Postfix(Dialog_Trade __instance, ITrader trader)
     {
         if (LockstepClient.InSession)
         {
-            __instance.forcePause = false;
+            __instance.forcePause = trader is Settlement;
         }
     }
 }

@@ -89,6 +89,7 @@ public static class CaravanSelfTest
     private static bool _killSent;
     private static int _tradeStep;
     private static int _tradeTick;
+    private static int _tradeJoinStep;
     private static int _clockStep;
     private static int _clockTick;
     private static Game? _tracedGame;
@@ -115,6 +116,28 @@ public static class CaravanSelfTest
             }
             return _enabled.Value;
         }
+    }
+
+    /// <summary>
+    /// Тест торговли: самая дешёвая ещё не выбранная вещь (у колонии часто только серебро — тогда покупка одной вещи
+    /// у торговца, на серебро хватает).
+    /// </summary>
+    private static Tradeable? TradeOne(IEnumerable<Tradeable> all)
+    {
+        foreach (Tradeable t in all.Where(t => !t.IsCurrency && t.CountToTransfer == 0 && t.TraderWillTrade && t.HasAnyThing)
+            .OrderBy(t => t.AnyThing.MarketValue).ThenBy(t => t.AnyThing.thingIDNumber).ToList())
+        {
+            foreach (int d in new[] { 1, -1 })
+            {
+                if (t.CanAdjustBy(d).Accepted)
+                {
+                    t.AdjustBy(d);
+                    if (t.ActionToDo != TradeAction.None) return t;
+                    t.AdjustBy(-d);
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Раз в кадр в загруженной игре (между тиками, как ввод игрока).</summary>
@@ -300,26 +323,48 @@ public static class CaravanSelfTest
             }
             else if (_tradeStep == 2 && TradeSession.Active && Find.WindowStack.IsOpen<Dialog_Trade>())
             {
+                // Окно открыто: подождать, пока игрок 1 присоединится и выберет свою вещь (общее окно торговли).
                 _tradeStep = 3;
+                _tradeTick = tick;
+                TestAutomation.Note("caravan: trade window open, waiting for player 1 to join");
+            }
+            else if (_tradeStep == 3 && tick >= _tradeTick + 600 && TradeSession.Active && Find.WindowStack.IsOpen<Dialog_Trade>())
+            {
+                _tradeStep = 4;
+                string fromJoiner = string.Join(",", TradeSession.deal.AllTradeables.Where(t => !t.IsCurrency && t.CountToTransfer != 0)
+                    .Select(t => t.ThingDef?.defName + ":" + t.CountToTransfer));
                 // Продать торговцу одну вещь колонии (серебро не нужно): направление — то, при котором действие «игрок продаёт».
-                Tradeable? buy = null;
-                foreach (Tradeable t in TradeSession.deal.AllTradeables.Where(t => !t.IsCurrency && t.CountHeldBy(Transactor.Colony) > 0 && t.TraderWillTrade)
-                    .OrderBy(t => t.AnyThing.thingIDNumber))
-                {
-                    foreach (int d in new[] { 1, -1 })
-                    {
-                        if (t.CanAdjustBy(d).Accepted)
-                        {
-                            t.AdjustBy(d);
-                            if (t.ActionToDo == TradeAction.PlayerSells) { buy = t; break; }
-                            t.AdjustBy(-d);
-                        }
-                    }
-                    if (buy != null) break;
-                }
+                Tradeable? buy = TradeOne(TradeSession.deal.AllTradeables);
+                TestAutomation.Note($"caravan: author sees joiner's lines [{fromJoiner}], adds {buy?.ThingDef?.defName ?? "nothing"}");
                 bool ok = TradeSession.deal.TryExecute(out bool traded);
-                Find.WindowStack.TryRemove(typeof(Dialog_Trade));
+                Find.WindowStack.WindowOfType<Dialog_Trade>()?.Close(false); // как «Принять»: Close — там и задание от торговца
                 var all = TradeSession.deal.AllTradeables; TestAutomation.Note($"caravan: trade lines {all.Count}, colony>0 {all.Count(t => t.CountHeldBy(Transactor.Colony) > 0)}, trader>0 {all.Count(t => t.CountHeldBy(Transactor.Trader) > 0)}, willTrade {all.Count(t => t.TraderWillTrade)}, currency {all.Count(t => t.IsCurrency)}"); TestAutomation.Note($"caravan: trade window — sold {buy?.ThingDef?.defName ?? "nothing"} x1 (count {buy?.CountToTransfer}), accept {ok}/{traded}");
+            }
+        }
+
+        // tradetest, игрок 1: присоединиться к окну торговли игрока 2 и выбрать одну вещь — количество уходит автору.
+        if (ArmKey("tradetest=1") && LockstepClient.PlayerId == 1)
+        {
+            if (_tradeJoinStep == 0)
+            {
+                RWMLWC.Client.Input.SharedWindows.Entry? e = RWMLWC.Client.Input.SharedWindows.Open.FirstOrDefault(x => x.window is Dialog_Trade && !x.shownHere);
+                if (e != null)
+                {
+                    _tradeJoinStep = 1;
+                    RWMLWC.Client.Input.SharedWindows.Join(e);
+                    TestAutomation.Note($"caravan: joiner joined trade #{e.author}.{e.serial}, window open {Find.WindowStack.IsOpen<Dialog_Trade>()}");
+                }
+            }
+            else if (_tradeJoinStep == 1 && Find.WindowStack.IsOpen<Dialog_Trade>() && TradeSession.Active)
+            {
+                _tradeJoinStep = 2;
+                Tradeable? t = TradeOne(TradeSession.deal.AllTradeables);
+                TestAutomation.Note($"caravan: joiner picks {t?.ThingDef?.defName ?? "nothing"} x{t?.CountToTransfer}, paused {Find.TickManager.Paused}");
+            }
+            else if (_tradeJoinStep == 2 && !Find.WindowStack.IsOpen<Dialog_Trade>())
+            {
+                _tradeJoinStep = 3;
+                TestAutomation.Note("caravan: joiner's trade window closed after the deal");
             }
         }
 

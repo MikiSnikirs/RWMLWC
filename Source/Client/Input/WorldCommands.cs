@@ -912,6 +912,11 @@ public static class WorldCommands
                             TestAutomation.Note($"trade test: no trader ({trader != null}) or colonist ({colonist != null}) on map {a}");
                             return;
                         }
+                        // Задание от торговца (Odyssey): выдаётся при закрытии окна торговли — проверка, что у всех (десинк 05.12).
+                        if (ModsConfig.OdysseyActive)
+                        {
+                            trader.mindState.hasQuest = true;
+                        }
                         colonist.jobs.TryTakeOrderedJob(Verse.JobMaker.MakeJob(JobDefOf.TradeWithPawn, trader), Verse.AI.JobTag.Misc);
                         TestAutomation.Note($"trade test: colonist {colonist.thingIDNumber} goes to trade with {trader.thingIDNumber}, ordered by player {CommandBus.CurrentPlayerId}");
                     }
@@ -1075,6 +1080,11 @@ public static class WorldCommands
         if (op == RWMLWC.Client.World.TradeCommands.OpTrade)
         {
             RWMLWC.Client.World.TradeCommands.Execute(ref r);
+            return;
+        }
+        if (op == RWMLWC.Client.World.TradeCommands.OpTraderQuest)
+        {
+            RWMLWC.Client.World.TraderQuest.Execute(ref r);
             return;
         }
         if (op == RWMLWC.Client.World.Rentals.OpLend || op == RWMLWC.Client.World.Rentals.OpRecall)
