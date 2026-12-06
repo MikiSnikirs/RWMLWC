@@ -80,6 +80,7 @@ internal static class Program
         bool autoPublicHost = string.Equals(publicHost, "auto", StringComparison.OrdinalIgnoreCase);
         if (autoPublicHost) publicHost = null;
         double autosaveMinutes = settings.GetDouble("autosave_minutes", 5, 0, 24 * 60);
+        int autosavePerDay = settings.GetInt("autosave_per_day", 0, 0, 24);
         int maxPlayers = settings.GetInt("max_players", 8, 1, 64);
         int maxLead = settings.GetInt("max_lead_ticks", 180, 0, 100000);
         int maxLeadMs = settings.GetInt("max_lead_ms", 500, 0, 60000);
@@ -155,9 +156,10 @@ internal static class Program
             State = new SessionStateFile(Path.Combine(dataDir, "session.json")),
             AlarmSeconds = settings.GetInt("alarm_seconds", 45, 5, 600),
             AutosaveInterval = autosaveMinutes > 0 ? TimeSpan.FromMinutes(autosaveMinutes) : null,
+            AutosaveEveryTicks = autosavePerDay > 0 ? 60000 / autosavePerDay : 0,
         };
         Console.WriteLine($"SESSION startTick={options.StartTick} seed={options.SessionSeed}");
-        Console.WriteLine($"игроков до {options.MaxPlayers}, автосохранение {(options.AutosaveInterval is { } a ? $"каждые {a.TotalMinutes:0.##} мин" : "выключено")}"); Console.WriteLine($"копий мира: {keepCopies}, резервные копии: {(backupHours > 0 ? $"раз в {backupHours:0.##} ч, хранить {keepBackups}" : "выключены")}, белый список: {(whitelist.Count > 0 ? string.Join(", ", whitelist) : "нет (пускать всех)")}");
+        Console.WriteLine($"игроков до {options.MaxPlayers}, автосохранение {Session.AutosaveText(options.AutosaveInterval, options.AutosaveEveryTicks)}"); Console.WriteLine($"копий мира: {keepCopies}, резервные копии: {(backupHours > 0 ? $"раз в {backupHours:0.##} ч, хранить {keepBackups}" : "выключены")}, белый список: {(whitelist.Count > 0 ? string.Join(", ", whitelist) : "нет (пускать всех)")}");
         if (autoPublicHost && publicHost == null)
         {
             publicHost = await DetectPublicAddressAsync().ConfigureAwait(false);
@@ -190,6 +192,8 @@ internal static class Program
         "\r\n" +
         "# Автосохранение мира на сервер, минут (0 — выключено). Ещё сохраняется, когда кто-то выходит.\r\n" +
         "autosave_minutes = 5\r\n" +
+        "# Ещё и по игровому времени: столько раз за игровые сутки (0 — нет; 1 — раз в сутки, 4 — каждые 6 игровых часов).\r\n" +
+        "autosave_per_day = 0\r\n" +
         "\r\n" +
         "# Сколько игроков одновременно.\r\n" +
         "max_players = 8\r\n" +

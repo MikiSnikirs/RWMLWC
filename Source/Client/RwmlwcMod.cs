@@ -61,7 +61,46 @@ public sealed class RwmlwcMod : Mod
             _waitingKey = false;
             Settings.PingKey = KeyCode.None;
         }
+        list.GapLine();
+        AutosaveSettings(list);
         list.End();
+    }
+
+    private void AutosaveSettings(Listing_Standard list)
+    {
+        RwmlwcSettings s = Settings;
+        list.Label("Автосохранение сетевой игры. Действует, когда сессию открыли вы (хост); на выделенном сервере — его файл server.txt. "
+            + "Копия мира сохраняется на сервере сессии, а у игрока, который её отдаёт (обычно хост), ещё и в папку сохранений: "
+            + "«RWMLWC-автосохранение-1», «-2»… — их можно загрузить обычной кнопкой «Загрузить».");
+        list.Gap(4f);
+        if (list.RadioButton("Выключено", s.Autosave == RwmlwcSettings.AutosaveMode.Off)) s.Autosave = RwmlwcSettings.AutosaveMode.Off;
+        if (list.RadioButton("По игровому времени: несколько раз за игровые сутки", s.Autosave == RwmlwcSettings.AutosaveMode.PerGameDay)) s.Autosave = RwmlwcSettings.AutosaveMode.PerGameDay;
+        if (s.Autosave == RwmlwcSettings.AutosaveMode.PerGameDay)
+        {
+            s.AutosavePerDay = Mathf.Clamp(s.AutosavePerDay, 1, 24);
+            list.Label($"    Раз за игровые сутки: {s.AutosavePerDay} (каждые {24f / s.AutosavePerDay:0.#} игровых ч)");
+            s.AutosavePerDay = Mathf.RoundToInt(list.Slider(s.AutosavePerDay, 1f, 24f));
+        }
+        if (list.RadioButton("По реальному времени: раз в несколько минут", s.Autosave == RwmlwcSettings.AutosaveMode.Minutes)) s.Autosave = RwmlwcSettings.AutosaveMode.Minutes;
+        if (s.Autosave == RwmlwcSettings.AutosaveMode.Minutes)
+        {
+            s.AutosaveMinutes = Mathf.Clamp(s.AutosaveMinutes, 1, 240);
+            list.Label($"    Каждые {s.AutosaveMinutes} мин");
+            s.AutosaveMinutes = Mathf.RoundToInt(list.Slider(s.AutosaveMinutes, 1f, 240f));
+        }
+        if (s.Autosave != RwmlwcSettings.AutosaveMode.Off)
+        {
+            s.AutosaveKeep = Mathf.Clamp(s.AutosaveKeep, 1, 20);
+            list.Label($"Хранить последних автосохранений в папке сохранений: {s.AutosaveKeep}");
+            s.AutosaveKeep = Mathf.RoundToInt(list.Slider(s.AutosaveKeep, 1f, 20f));
+        }
+    }
+
+    /// <summary>Окно настроек закрыто: новое расписание автосохранения — сразу в открытую вами сессию.</summary>
+    public override void WriteSettings()
+    {
+        base.WriteSettings();
+        RWMLWC.Client.Net.HostedSession.ApplyAutosave();
     }
 
     // Клавиатура — из событий интерфейса; кнопки мыши 3–7 — опросом (боковые кнопки IMGUI не сообщает).

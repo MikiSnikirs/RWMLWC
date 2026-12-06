@@ -137,7 +137,11 @@ public static class HostedSession
             AlarmSeconds = settings.GetInt("alarm_seconds", 45, 5, 600),
             MaxLeadTicks = settings.GetInt("max_lead_ticks", 180, 0, 100000),
             MaxLeadMs = settings.GetInt("max_lead_ms", 500, 0, 60000),
+            // Автосохранение — из личных настроек хоста (Параметры → Настройки модов → RWMLWC).
+            AutosaveInterval = RwmlwcMod.Settings?.AutosaveInterval,
+            AutosaveEveryTicks = RwmlwcMod.Settings?.AutosaveEveryTicks ?? 0,
         };
+        Write("автосохранение: " + Session.AutosaveText(options.AutosaveInterval, options.AutosaveEveryTicks));
         _host = new SessionHost(new Session(options, Write));
         _cts = new CancellationTokenSource();
         _ = _host.RunAsync(_listeners, _cts.Token, Write);
@@ -150,6 +154,18 @@ public static class HostedSession
             SteamNet.Listen();
             Write("Steam: принимаю друзей");
         }
+    }
+
+    /// <summary>Настройки автосохранения поменялись: если сессия открыта здесь — применить сразу.</summary>
+    public static void ApplyAutosave()
+    {
+        if (!Running || _host == null || RwmlwcMod.Settings == null)
+        {
+            return;
+        }
+        TimeSpan? interval = RwmlwcMod.Settings.AutosaveInterval;
+        int everyTicks = RwmlwcMod.Settings.AutosaveEveryTicks;
+        _host.Post(s => s.SetAutosave(interval, everyTicks));
     }
 
     /// <summary>

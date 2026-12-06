@@ -47,6 +47,10 @@ public static class SharedWindows
         public bool shownHere;
         /// <summary>Этот игрок видел приглашение и закрыл его (или окно) — колокольчик ради этой записи больше не зовёт.</summary>
         public bool dismissed;
+        /// <summary>Звать ли других игроков присоединиться. Окно количества (Dialog_Slider: «сколько взять», «сколько выбросить»)
+        /// — личный выбор того, кто отдал приказ: у остальных оно не показывается и не приглашает (жалоба 06.12, стрелы).
+        /// Выбранное число по-прежнему уходит командой и исполняется у всех.</summary>
+        public bool invitable = true;
         public readonly Dictionary<int, int> counts = new Dictionary<int, int>(); // номер вещи → количество
 
         public string Title => window is Dialog_MessageBox box && !box.title.NullOrEmpty() ? box.title : WindowName(window);
@@ -137,6 +141,7 @@ public static class SharedWindows
             mapId = MapRandContext.Current?.uniqueID ?? -1,
             transferablesField = TransferablesFieldOf(window),
             trader = window is Dialog_Trade ? TradeSession.trader : null,
+            invitable = !(window is Dialog_Slider),
         };
         if (window is Dialog_MessageBox box)
         {
@@ -160,7 +165,7 @@ public static class SharedWindows
         entries[(author, serial)] = e;
         bool own = author == LockstepClient.PlayerId || author == 0;
         e.shownHere = own;
-        TestAutomation.Note($"shared window: {WindowName(window)} #{author}.{serial} opened by player {author}{(own ? " (here)" : ", can join")}");
+        TestAutomation.Note($"shared window: {WindowName(window)} #{author}.{serial} opened by player {author}{(own ? " (here)" : e.invitable ? ", can join" : ", author only")}");
         return own;
     }
 
@@ -458,7 +463,7 @@ public static class SharedWindows
             return;
         }
         EnsureGame();
-        bool any = Open.Any(e => !e.shownHere && !e.dismissed && e.author != LockstepClient.PlayerId);
+        bool any = Open.Any(e => e.invitable && !e.shownHere && !e.dismissed && e.author != LockstepClient.PlayerId);
         // Приглашение ждёт за кнопкой уведомлений RWMLWC, а не открывается само. Открыто или закрыто игроком —
         // колокольчик убирается (раньше оставался при открытом приглашении и возвращался после крестика).
         if (any && !Find.WindowStack.IsOpen<Dialog_SharedInvite>())
@@ -496,12 +501,12 @@ public sealed class Dialog_SharedInvite : RWMLWC.Client.SessionView.ModWindow
     {
         base.PostClose();
         // Закрыл приглашение — эти окна больше не зовут (новые — позовут).
-        foreach (SharedWindows.Entry e in SharedWindows.Open.Where(e => !e.shownHere && e.author != LockstepClient.PlayerId)) e.dismissed = true;
+        foreach (SharedWindows.Entry e in SharedWindows.Open.Where(e => e.invitable && !e.shownHere && e.author != LockstepClient.PlayerId)) e.dismissed = true;
     }
 
     public override void DoWindowContents(Rect inRect)
     {
-        List<SharedWindows.Entry> invites = SharedWindows.Open.Where(e => !e.shownHere && e.author != LockstepClient.PlayerId).ToList();
+        List<SharedWindows.Entry> invites = SharedWindows.Open.Where(e => e.invitable && !e.shownHere && e.author != LockstepClient.PlayerId).ToList();
         if (invites.Count == 0)
         {
             Close(false);

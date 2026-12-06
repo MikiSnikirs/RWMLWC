@@ -1197,6 +1197,7 @@ public static class LockstepClient
         if (c.autosave)
         {
             TestAutomation.Note($"lockstep: {c.label} at tick {c.tick}: composed world, {count} chunks sent to the server");
+            GameSnapshot.KeepAutosave(GameSnapshot.Unpack(full));
             return;
         }
         TestAutomation.Note($"lockstep: {c.label} at tick {c.tick}: composed world, {count} chunks sent; reloading it here too");
@@ -1222,6 +1223,10 @@ public static class LockstepClient
         int tick = Find.TickManager.TicksGame;
         TestAutomation.Note($"lockstep: autosave #{command.Seq} at tick {tick}: taking world snapshot");
         byte[] packed = GameSnapshot.Take(out GameSnapshot.Stats stats);
+        if (!PerMapSim.Split)
+        {
+            GameSnapshot.KeepAutosave(); // при раздельном счёте — собранный мир, когда соберётся (ComposeTick)
+        }
         if (PerMapSim.Split)
         {
             compose = new Composition
