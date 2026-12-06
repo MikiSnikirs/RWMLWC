@@ -553,6 +553,13 @@ public static class TestAutomation
             // сборкой ещё расходится на несколько объектов мира и лечится снимком около +200).
             sessionSteps.Enqueue((startTick + 600, "modmech: queue presses", () => ModMechQueuePresses(startTick + 600)));
         }
+        if (cfg.scenario == "asfslot")
+        {
+            // Десинки 06.12: ползунок «сколько стопок» Adaptive Storage у одного игрока. Автор двигает его из интерфейса,
+            // у обоих потом — лимит хранилища (хеши сверяет сессия как обычно).
+            if (cfg.issuer) sessionSteps.Enqueue((startTick + 600, "asfslot: set limit", () => AsfSlotLimit(true)));
+            sessionSteps.Enqueue((startTick + 800, "asfslot: check", () => AsfSlotLimit(false)));
+        }
         if (cfg.issuer && cfg.scenario == "modwinclicks")
         {
             // T-054: нажатие внутри окна мода (Nice Plants Menu) только у автора, после первой общей перезагрузки.
@@ -1512,6 +1519,7 @@ public static class TestAutomation
                     ModMechSpawn();
                     break;
                 case "modwinclicks":
+                case "asfslot":
                     ModWinSpawn();
                     break;
                 case "players":
@@ -3796,6 +3804,28 @@ public static class TestAutomation
         }
         eject.Invoke(null, new object[] { item, 5, IntVec3.Zero });
         Note($"modwin: eject 5 of {item.def.defName}, local now x{item.stackCount}");
+    }
+
+    /// <summary>Сценарий asfslot: автор ставит лимит стопок хранилища 1 (как ползунок вкладки), все — пишут лимит.</summary>
+    private static void AsfSlotLimit(bool set)
+    {
+        Map map = Find.Maps[0];
+        Thing? item = ValueCodec.FindThing(map, modWinItemId);
+        Thing? storage = item == null ? null : StoreUtility.StoringThing(item);
+        System.Reflection.PropertyInfo? prop = storage?.GetType().GetProperty("CurrentSlotLimit");
+        if (storage == null || prop == null)
+        {
+            Note($"asfslot: no storage (item {(item == null ? "gone" : "ok")})");
+            return;
+        }
+        if (set)
+        {
+            int before = (int)prop.GetValue(storage)!;
+            prop.SetValue(storage, 1);
+            Note($"asfslot: set limit 1 on {storage.def.defName} {storage.thingIDNumber}, was {before}, local now {prop.GetValue(storage)}, sent={LockstepClient.CommandsSent}");
+            return;
+        }
+        Note($"asfslot: limit of {storage.def.defName} {storage.thingIDNumber} = {prop.GetValue(storage)}");
     }
 
     /// <summary>Только у автора, в интерфейсе: «выбрать растение» в окне Nice Plants Menu (статический метод окна).</summary>

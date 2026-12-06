@@ -46,6 +46,13 @@ public sealed class SessionOptions
     public TimeSpan? AutosaveInterval;
 
     /// <summary>
+    /// Автосохранение по игровому времени: раз в столько тиков мира (60000 — игровые сутки). 0 — выключено.
+    /// Работает вместе с <see cref="AutosaveInterval"/>: что наступит раньше. Сессия в игре хоста берёт оба из личных
+    /// настроек хоста (окно настроек мода), выделенный сервер — из server.txt.
+    /// </summary>
+    public int AutosaveEveryTicks;
+
+    /// <summary>
     /// Насколько часы сервера могут уйти вперёд от самого медленного игрока с миром (T-066). Где игрок, сервер знает
     /// по его хешам (раз в 60 тиков). 0 — без ограничения. Меньше отставание — быстрее исполняются команды,
     /// лечится расхождение и входит новичок.
@@ -1444,6 +1451,7 @@ public sealed class Session
 
     private double _lastAutosaveMs;
     private int _lastAutosaveTick = -1;
+    private int _autosaveBaseTick = int.MinValue;
     private int _onlineWithWorld;
 
     /// <summary>
@@ -1451,11 +1459,16 @@ public sealed class Session
     /// </summary>
     private void Autosave()
     {
-        if (_options.AutosaveInterval == null || _options.Store == null) return;
+        bool byTime = _options.AutosaveInterval != null;
+        bool byTicks = _options.AutosaveEveryTicks > 0;
+        if ((!byTime && !byTicks) || _options.Store == null) return;
         int withWorld = _players.Count(p => p.Online && p.HasWorld);
         bool someoneLeft = withWorld < _onlineWithWorld;
         _onlineWithWorld = withWorld;
-        bool due = _clockMs - _lastAutosaveMs >= _options.AutosaveInterval.Value.TotalMilliseconds;
+        // Отсчёт игрового времени — от последнего сохранения или от старта; часы ушли назад (мир с другого тика) — заново.
+        if (_autosaveBaseTick == int.MinValue || TickUpTo < _autosaveBaseTick) _autosaveBaseTick = TickUpTo;
+        bool due = (byTime && _clockMs - _lastAutosaveMs >= _options.AutosaveInterval!.Value.TotalMilliseconds)
+            || (byTicks && TickUpTo - _autosaveBaseTick >= _options.AutosaveEveryTicks);
         if ((!due && !someoneLeft) || withWorld == 0 || TickUpTo == _lastAutosaveTick) return;
         OrderSave(someoneLeft ? " (игрок ушёл)" : "");
     }
@@ -1470,10 +1483,32 @@ public sealed class Session
         return OrderSave(" (по команде)");
     }
 
+    /// <summary>
+    /// Сменить расписание автосохранения на ходу (хост поменял настройку). null и 0 — выключить.
+    /// Вызывать в потоке сессии (SessionHost.Post).
+    /// </summary>
+    public void SetAutosave(TimeSpan? interval, int everyTicks)
+    {
+        _options.AutosaveInterval = interval;
+        _options.AutosaveEveryTicks = Math.Max(0, everyTicks);
+        _lastAutosaveMs = _clockMs;
+        _autosaveBaseTick = TickUpTo;
+        _log($"автосохранение: {AutosaveText(interval, everyTicks)}");
+    }
+
+    public static string AutosaveText(TimeSpan? interval, int everyTicks)
+    {
+        var parts = new List<string>();
+        if (interval is { } i) parts.Add($"каждые {i.TotalMinutes:0.##} мин");
+        if (everyTicks > 0) parts.Add($"каждые {everyTicks} тиков ({60000.0 / everyTicks:0.##} раз за игровые сутки)");
+        return parts.Count == 0 ? "выключено" : string.Join(" или ", parts);
+    }
+
     private int OrderSave(string note)
     {
         _lastAutosaveMs = _clockMs;
         _lastAutosaveTick = TickUpTo;
+        _autosaveBaseTick = TickUpTo;
         int sender = ChooseWorldSender();
         long seq = _nextSeq++;
         int snapshotId = WorldSnapshotOrder.SnapshotId(seq);

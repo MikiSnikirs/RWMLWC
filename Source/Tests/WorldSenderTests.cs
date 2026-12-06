@@ -52,11 +52,11 @@ public sealed class WorldSenderTests : IDisposable
         public IEnumerable<CommandOrderedMessage> Ordered(int kind) => Got.OfType<CommandOrderedMessage>().Where(c => c.Kind == kind);
     }
 
-    private Session NewSession(bool dedicated = true, TimeSpan? autosave = null, byte[]? stored = null, List<string>? log = null, int maxLead = 0)
+    private Session NewSession(bool dedicated = true, TimeSpan? autosave = null, byte[]? stored = null, List<string>? log = null, int maxLead = 0, int autosaveTicks = 0)
     {
         var store = new SaveStore(_dir);
         if (stored != null) store.Store(World, Tick, stored);
-        return new Session(new SessionOptions { StartTick = Tick, Store = store, Dedicated = dedicated, AutosaveInterval = autosave, MaxLeadTicks = maxLead }, (log ?? new List<string>()).Add);
+        return new Session(new SessionOptions { StartTick = Tick, Store = store, Dedicated = dedicated, AutosaveInterval = autosave, AutosaveEveryTicks = autosaveTicks, MaxLeadTicks = maxLead }, (log ?? new List<string>()).Add);
     }
 
     private static C Join(Session s, string name, int rtt, bool withWorld)
@@ -185,6 +185,31 @@ public sealed class WorldSenderTests : IDisposable
         Assert.Contains(log, l => l.Contains("сохранена копия мира"));
         SaveCopy copy = new SaveStore(_dir).Latest!;
         Assert.Equal((World, save.Tick), (copy.WorldId, copy.Tick));
+    }
+
+    [Fact]
+    public void AutosaveByGameTimeWaitsForTheTicksNotForTheClock()
+    {
+        Session s = NewSession(autosaveTicks: 600);
+        C a = Join(s, "a", 10, withWorld: true);
+        s.Advance(TimeSpan.FromMinutes(30)); // пауза: часы идут, мир стоит — сохранять нечего
+        a.Drain();
+        Assert.Empty(a.Ordered(ProtocolIds.SaveWorldSnapshotKind));
+
+        a.Conn.Send(new SpeedRequestMessage { Speed = 1 });
+        s.Pump();
+        int start = s.TickUpTo;
+        while (s.TickUpTo - start < 590) s.Advance(TimeSpan.FromMilliseconds(100));
+        a.Drain();
+        Assert.Empty(a.Ordered(ProtocolIds.SaveWorldSnapshotKind)); // ещё не прошло 600 тиков
+        while (s.TickUpTo - start < 620) s.Advance(TimeSpan.FromMilliseconds(100));
+        a.Drain();
+        Assert.Single(a.Ordered(ProtocolIds.SaveWorldSnapshotKind));
+
+        s.SetAutosave(null, 0); // хост выключил
+        while (s.TickUpTo - start < 2000) s.Advance(TimeSpan.FromMilliseconds(100));
+        a.Drain();
+        Assert.Single(a.Ordered(ProtocolIds.SaveWorldSnapshotKind));
     }
 
     [Fact]

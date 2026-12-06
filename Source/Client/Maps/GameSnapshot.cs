@@ -25,6 +25,46 @@ public static class GameSnapshot
     public const string OutName = "RWMLWC-snapshot-out";
     public const string InName = "RWMLWC-snapshot-in";
 
+    /// <summary>Автосохранения сессии в папке сохранений: «RWMLWC-автосохранение-1» … «-N», по кругу.</summary>
+    public const string AutosavePrefix = "RWMLWC-автосохранение-";
+
+    /// <summary>
+    /// Автосохранение у отдающего мир: обычный сейв в папку сохранений (загружается кнопкой «Загрузить»).
+    /// raw == null — только что снятый снимок (файл OutName), иначе — собранный мир (раздельный счёт колоний).
+    /// Пишется в самый старый из N слотов (N — из настроек мода). Ошибка записи сессию не трогает.
+    /// </summary>
+    public static void KeepAutosave(byte[]? raw = null)
+    {
+        try
+        {
+            int keep = Math.Clamp(RwmlwcMod.Settings?.AutosaveKeep ?? 5, 1, 20);
+            string? pick = null;
+            DateTime oldest = DateTime.MaxValue;
+            for (int i = 1; i <= keep; i++)
+            {
+                string p = GenFilePaths.FilePathForSavedGame(AutosavePrefix + i);
+                if (!File.Exists(p))
+                {
+                    pick = p;
+                    break;
+                }
+                DateTime t = File.GetLastWriteTimeUtc(p);
+                if (t < oldest)
+                {
+                    oldest = t;
+                    pick = p;
+                }
+            }
+            if (raw != null) File.WriteAllBytes(pick!, raw);
+            else File.Copy(GenFilePaths.FilePathForSavedGame(OutName), pick!, true);
+            Sim.TestAutomation.Note("autosave: local copy " + Path.GetFileName(pick));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("[RWMLWC] автосохранение в папку сохранений не записано: " + ex.Message);
+        }
+    }
+
     public struct Stats
     {
         public int rawBytes;

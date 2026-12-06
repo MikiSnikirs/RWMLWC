@@ -162,6 +162,21 @@ public static class MethodCommands
         Method(typeof(UiGapSync), nameof(UiGapSync.SetMechColor));
         Method(typeof(UiGapSync), nameof(UiGapSync.ReformIdeo));
         Method(typeof(SliderSync), nameof(SliderSync.SetSliderTarget));
+        // Adaptive Storage (необязательный мод; на нём полки Neat Storage и др.): ползунок «сколько стопок» во вкладке
+        // содержимого пишет свойство прямо из отрисовки (ContentsITab.TryDrawSlider). Менялся только у двигавшего —
+        // у него повар не мог положить еду на полку и брал другую работу (десинки 06.12, полка sbz_OpenShelf).
+        OptionalSetter("AdaptiveStorage.ThingClass", "CurrentSlotLimit", PermissionLevel.Build);
+    }
+
+    // Свойство из мода, которого может не быть: без мода запись не добавляется (набор модов у игроков один).
+    private static void OptionalSetter(string typeName, string property, PermissionLevel required)
+    {
+        Type? type = GenTypes.GetTypeInAnyAssembly(typeName);
+        if (type == null || AccessTools.DeclaredPropertySetter(type, property) == null)
+        {
+            return;
+        }
+        Setter(type, property, required);
     }
 
     // Все типы игры и модов с собственной записью IRenameable.RenamableLabel — в порядке полного имени типа:
