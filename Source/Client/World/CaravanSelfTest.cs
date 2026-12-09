@@ -708,7 +708,14 @@ public static class CaravanSelfTest
         {
             Map map = Find.AnyPlayerHomeMap ?? Find.CurrentMap;
             var dialog = new Dialog_FormCaravan(map);
-            AccessTools.Method(typeof(Dialog_FormCaravan), "CalculateAndRecacheTransferables").Invoke(dialog, null);
+            if (ArmKey("caravanui=1"))
+            {
+                Find.WindowStack.Add(dialog); // PostOpen сам собирает список (как у игрока)
+            }
+            else
+            {
+                AccessTools.Method(typeof(Dialog_FormCaravan), "CalculateAndRecacheTransferables").Invoke(dialog, null);
+            }
             TransferableOneWay? colonist = dialog.transferables.FirstOrDefault(t => t.AnyThing is Pawn p && p.IsColonist && !p.Downed
                 && !(p.GetLord()?.LordJob is LordJob_FormAndSendCaravan));
             if (colonist == null) return "нет колониста";
@@ -724,6 +731,38 @@ public static class CaravanSelfTest
             if (!dest.Valid) return "нет тайла для поселения в двух шагах";
             if (second) _destination2 = dest; else _destination = dest;
             dialog.Notify_ChoseRoute(dest);
+            if (ArmKey("caravanui=1"))
+            {
+                // Как игрок: окно на экране, кнопка «Отправить» (Dialog_FormCaravan.TrySend — моды вроде VF ставят на неё префикс),
+                // подтверждение предупреждений (мало еды и т.п.) — кнопкой окна.
+                // Добавлять колонистов, пока груз не поместится (у колонистов бывает тяжёлый инвентарь).
+                var changed = AccessTools.Method(typeof(Dialog_FormCaravan), "Notify_TransferablesChanged");
+                changed?.Invoke(dialog, null);
+                foreach (TransferableOneWay t in dialog.transferables.Where(t => t != colonist && t.AnyThing is Pawn p && p.IsColonist && !p.Downed
+                    && !(p.GetLord()?.LordJob is LordJob_FormAndSendCaravan)).ToList())
+                {
+                    if (dialog.MassUsage <= dialog.MassCapacity) break;
+                    t.AdjustTo(1);
+                    changed?.Invoke(dialog, null);
+                }
+                int before = LockstepClient.CommandsSent;
+                AccessTools.Method(typeof(Dialog_FormCaravan), "TrySend").Invoke(dialog, null);
+                string confirm = "без подтверждения";
+                Dialog_MessageBox? box = Find.WindowStack.Windows.OfType<Dialog_MessageBox>().LastOrDefault();
+                if (box != null)
+                {
+                    confirm = "подтверждение: " + (box.text.RawText ?? "").Replace("\n", " ");
+                    if (confirm.Length > 200) confirm = confirm.Substring(0, 200);
+                    box.buttonAAction?.Invoke();
+                    box.Close(doCloseSound: false);
+                }
+                var live = AccessTools.Field(typeof(Messages), "liveMessages")?.GetValue(null) as System.Collections.IEnumerable;
+                string msgs = live == null ? "?" : string.Join(" | ", live.Cast<object>().Select(m => AccessTools.Field(m.GetType(), "text")?.GetValue(m)?.ToString() ?? "").Reverse().Take(3));
+                var info = Harmony.GetPatchInfo(AccessTools.Method(typeof(Dialog_FormCaravan), "TrySend"));
+                string patches = info == null ? "нет" : string.Join(", ", info.Prefixes.Concat(info.Postfixes).Concat(info.Transpilers).Select(p => p.owner + ":" + p.PatchMethod.DeclaringType?.FullName + "." + p.PatchMethod.Name));
+                var routeInfo = new[] { "MustChooseRoute", "MassUsage", "MassCapacity" }.Select(n => n + "=" + AccessTools.Property(typeof(Dialog_FormCaravan), n)?.GetValue(dialog));
+                return $"кнопка «Отправить»: команд {LockstepClient.CommandsSent - before}, окно открыто {Find.WindowStack.IsOpen(dialog)}, {confirm}, колонист {((Pawn)colonist.AnyThing).thingIDNumber}, цель {dest}, {string.Join(" ", routeInfo)}, сообщения [{msgs}], патчи TrySend [{patches}]";
+            }
             bool ok = (bool)AccessTools.Method(typeof(Dialog_FormCaravan), "TryFormAndSendCaravan").Invoke(dialog, null)!;
             return "отправка " + (ok ? "принята" : "отклонена") + ", колонист " + ((Pawn)colonist.AnyThing).thingIDNumber + ", цель " + dest;
         }
