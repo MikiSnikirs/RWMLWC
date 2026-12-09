@@ -1804,6 +1804,9 @@ public static class TestAutomation
                 case "modevents":
                     modEventsStart = Find.TickManager.TicksGame;
                     break;
+                case "visitors":
+                    visitorsStart = Find.TickManager.TicksGame;
+                    break;
                 case "modsites":
                     modSitesStart = Find.TickManager.TicksGame;
                     break;
@@ -4209,6 +4212,17 @@ public static class TestAutomation
                 Note($"modsites: tick FAILED: {ex.GetType().Name}: {ex.Message}");
             }
         }
+        if (visitorsStart >= 0)
+        {
+            try
+            {
+                VisitorsTick();
+            }
+            catch (Exception ex)
+            {
+                Note($"visitors: tick FAILED: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
         if (modEventsStart >= 0)
         {
             try
@@ -4639,6 +4653,52 @@ public static class TestAutomation
     // --- сценарий modevents (T-084): события и задания модов в тике у всех клиентов ---
 
     private static int modEventsStart = -1;
+
+    // --- сценарий visitors: десинки 09.12 — группы гостей/торговцев/путников, разный подбор одежды у копий ---
+    private static int visitorsStart = -1;
+    private static readonly string[] VisitorIncidents = { "VisitorGroup", "TraderCaravanArrival", "TravelerGroup" };
+
+    /// <summary>У всех в тике: каждые 400 тиков одно событие прихода группы на карту 0 (как рассказчик), 12 раз.</summary>
+    private static void VisitorsTick()
+    {
+        int elapsed = Find.TickManager.TicksGame - visitorsStart;
+        if (elapsed < 300 || (elapsed - 300) % 400 != 0 || Find.Maps.Count == 0)
+        {
+            return;
+        }
+        int round = (elapsed - 300) / 400;
+        if (round >= 12)
+        {
+            return;
+        }
+        IncidentDef? def = DefDatabase<IncidentDef>.GetNamedSilentFail(VisitorIncidents[round % VisitorIncidents.Length]);
+        Map map = Find.Maps[0];
+        if (def == null)
+        {
+            Note($"visitors: round {round}: no incident");
+            return;
+        }
+        IncidentParms parms = StorytellerUtility.DefaultParmsNow(def.category, map);
+        parms.forced = true;
+        int pawnsBefore = map.mapPawns.AllPawnsSpawnedCount;
+        string trace = Path.Combine(GenFilePaths.SaveDataFolderPath, "RWMLWC", $"visit-trace-r{round}.txt");
+        bool traced = RWMLWC.Client.World.CaravanSelfTest.ArmKey("visittrace=1"); // стеки всех вызовов Rand в тике события
+        if (traced)
+        {
+            RandTracer.MaxFrames = 16;
+            RandTracer.StartNow(trace);
+        }
+        bool ok;
+        try
+        {
+            ok = def.Worker.TryExecute(parms);
+        }
+        finally
+        {
+            if (traced) RandTracer.Stop();
+        }
+        Note($"visitors: round {round} {def.defName} at tick {Find.TickManager.TicksGame}: executed={ok}, pawns {pawnsBefore} -> {map.mapPawns.AllPawnsSpawnedCount}, next thing id {Find.UniqueIDsManager.GetType().GetField("nextThingID", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(Find.UniqueIDsManager)}");
+    }
     private static HashSet<string>? modEventsOnly;
     private static List<IncidentDef>? modIncidents;
     private static List<QuestScriptDef>? modQuests;
